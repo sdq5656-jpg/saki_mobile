@@ -156,6 +156,7 @@ def configure_android() -> None:
 
     if gradle_kts.exists():
         txt = gradle_kts.read_text(encoding="utf-8")
+        txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
         if "isCoreLibraryDesugaringEnabled" not in txt:
             txt = txt.replace(
                 "compileOptions {",
@@ -167,10 +168,12 @@ def configure_android() -> None:
                 '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n'
                 '}\n'
             )
-            gradle_kts.write_text(txt, encoding="utf-8")
-            print("[Android] Enabled coreLibraryDesugaring in build.gradle.kts")
+        gradle_kts.write_text(txt, encoding="utf-8")
+        print("[Android] Configured minSdk=23 and coreLibraryDesugaring in build.gradle.kts")
     elif gradle_groovy.exists():
         txt = gradle_groovy.read_text(encoding="utf-8")
+        txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+        txt = txt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 23")
         if "coreLibraryDesugaringEnabled" not in txt:
             txt = txt.replace(
                 "compileOptions {",
@@ -182,8 +185,8 @@ def configure_android() -> None:
                 '    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n'
                 '}\n'
             )
-            gradle_groovy.write_text(txt, encoding="utf-8")
-            print("[Android] Enabled coreLibraryDesugaring in build.gradle")
+        gradle_groovy.write_text(txt, encoding="utf-8")
+        print("[Android] Configured minSdk=23 and coreLibraryDesugaring in build.gradle")
 
 
 if __name__ == "__main__":
