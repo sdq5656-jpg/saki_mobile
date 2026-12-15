@@ -117,12 +117,9 @@ class NoteListScreen extends ConsumerWidget {
 
   Future<void> _handleImport(BuildContext context, WidgetRef ref) async {
     try {
-      final result = await FilePicker.pickFiles(
-        type: FileType.any,
-        allowMultiple: false,
-      );
-      if (result == null || result.files.isEmpty) return;
-      final filePath = result.files.single.path;
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      if (picked == null) return;
+      final filePath = picked.path;
       if (filePath == null) return;
 
       final transfer = ref.read(transferServiceProvider);
