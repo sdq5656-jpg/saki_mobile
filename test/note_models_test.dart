@@ -2,8 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:saki_mobile/models/note_models.dart';
 
 void main() {
-  group('NoteItem model', () {
-    test('serializes and restores alarm fields accurately', () {
+  group('NoteItem model v1.1', () {
+    test('serializes and restores weekly alarm fields accurately', () {
       const note = NoteItem(
         id: 'note-1',
         title: 'SAKI Test',
@@ -12,7 +12,8 @@ void main() {
         alarmEnabled: true,
         alarmHour: 9,
         alarmMinute: 5,
-        alarmRepeat: AlarmRepeatMode.daily,
+        alarmRepeat: AlarmRepeatMode.weekly,
+        alarmWeekdays: [1, 2, 3, 4, 5],
         createdAt: 1700000000000,
         updatedAt: 1700000001000,
       );
@@ -24,8 +25,10 @@ void main() {
       expect(restored.title, 'SAKI Test');
       expect(restored.hasScheduledAlarm, isTrue);
       expect(restored.formattedAlarmTime, '09:05');
-      expect(restored.alarmRepeat, AlarmRepeatMode.daily);
-      expect(restored.notificationId, greaterThanOrEqualTo(0));
+      expect(restored.alarmRepeat, AlarmRepeatMode.weekly);
+      expect(restored.alarmWeekdays, [1, 2, 3, 4, 5]);
+      expect(restored.alarmRepeatLabel, '工作日');
+      expect(restored.allPossibleNotificationIds.length, 8);
     });
 
     test('enforces 63 attachment limits constants', () {

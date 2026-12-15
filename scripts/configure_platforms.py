@@ -3,7 +3,6 @@
 Configures iOS and Android platform files after `flutter create`.
 Safe to run repeatedly (idempotent).
 """
-import os
 import plistlib
 import re
 import shutil
@@ -29,6 +28,9 @@ def configure_ios() -> None:
     )
     plist["NSMicrophoneUsageDescription"] = (
         "SAKI Mobile 需要访问您的麦克风，以便长按录制语音附件。"
+    )
+    plist["NSFaceIDUsageDescription"] = (
+        "SAKI Mobile 使用面容 ID 保护您的私人记事本终端。"
     )
     plist["UIStatusBarStyle"] = "UIStatusBarStyleLightContent"
     plist["UIViewControllerBasedStatusBarAppearance"] = False
@@ -107,8 +109,260 @@ def configure_ios() -> None:
         print("[iOS] Updated LaunchScreen.storyboard")
 
 
+def configure_android_widget(android_main: Path) -> None:
+    """Adds Android-only sci-fi Home Screen Widget + FlutterFragmentActivity."""
+    kt_files = list((android_main / "kotlin").rglob("MainActivity.kt"))
+    if not kt_files:
+        print("[Android] MainActivity.kt not found, skipping widget setup.")
+        return
+
+    main_activity = kt_files[0]
+    src_text = main_activity.read_text(encoding="utf-8")
+    pkg_match = re.search(r"^package\s+([^\s]+)", src_text, re.M)
+    pkg_name = pkg_match.group(1) if pkg_match else "com.saki.saki_mobile"
+
+    # 1. MainActivity.kt (extends FlutterFragmentActivity for local_auth + MethodChannel for widget)
+    main_activity_kt = f"""package {pkg_name}
+
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+class MainActivity : FlutterFragmentActivity() {{
+    private val channelName = "com.saki.mobile/widget"
+    private var pendingAction: String? = null
+
+    override fun onNewIntent(intent: Intent) {{
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra("saki_action")?.let {{
+            pendingAction = it
+        }}
+    }}
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
+        super.configureFlutterEngine(flutterEngine)
+        intent?.getStringExtra("saki_action")?.let {{
+            pendingAction = it
+        }}
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .setMethodCallHandler {{ call, result ->
+                when (call.method) {{
+                    "updateWidget" -> {{
+                        val title = call.argument<String>("title") ?: "暂无已开启闹钟"
+                        val time = call.argument<String>("time") ?: "--:--"
+                        val count = call.argument<Int>("count") ?: 0
+
+                        val prefs = getSharedPreferences("saki_widget_prefs", Context.MODE_PRIVATE)
+                        prefs.edit()
+                            .putString("widget_title", title)
+                            .putString("widget_time", time)
+                            .putInt("widget_count", count)
+                            .apply()
+
+                        val mgr = AppWidgetManager.getInstance(this)
+                        val cn = ComponentName(this, SakiWidgetProvider::class.java)
+                        val ids = mgr.getAppWidgetIds(cn)
+                        if (ids.isNotEmpty()) {{
+                            val updateIntent = Intent(this, SakiWidgetProvider::class.java).apply {{
+                                action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+                                putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                            }}
+                            sendBroadcast(updateIntent)
+                        }}
+                        result.success(null)
+                    }}
+                    "consumeLaunchAction" -> {{
+                        val act = pendingAction
+                        pendingAction = null
+                        result.success(act)
+                    }}
+                    else -> result.notImplemented()
+                }}
+            }}
+    }}
+}}
+"""
+    main_activity.write_text(main_activity_kt, encoding="utf-8")
+
+    # 2. SakiWidgetProvider.kt
+    widget_provider_kt = f"""package {pkg_name}
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.Context
+import android.content.Intent
+import android.widget.RemoteViews
+
+class SakiWidgetProvider : AppWidgetProvider() {{
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {{
+        val prefs = context.getSharedPreferences("saki_widget_prefs", Context.MODE_PRIVATE)
+        val title = prefs.getString("widget_title", "暂无已开启闹钟") ?: "暂无已开启闹钟"
+        val time = prefs.getString("widget_time", "--:--") ?: "--:--"
+        val count = prefs.getInt("widget_count", 0)
+
+        for (appWidgetId in appWidgetIds) {{
+            val views = RemoteViews(context.packageName, R.layout.saki_widget)
+            views.setTextViewText(R.id.widget_header, "SAKI MOBILE  //  TOTAL: $count")
+            views.setTextViewText(R.id.widget_title, title)
+            views.setTextViewText(R.id.widget_time, time)
+
+            val openIntent = Intent(context, MainActivity::class.java).apply {{
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }}
+            val openPending = PendingIntent.getActivity(
+                context,
+                1001,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_root, openPending)
+
+            val newIntent = Intent(context, MainActivity::class.java).apply {{
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra("saki_action", "new_note")
+            }}
+            val newPending = PendingIntent.getActivity(
+                context,
+                1002,
+                newIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            views.setOnClickPendingIntent(R.id.widget_add_btn, newPending)
+
+            appWidgetManager.updateAppWidget(appWidgetId, views)
+        }}
+    }}
+}}
+"""
+    (main_activity.parent / "SakiWidgetProvider.kt").write_text(
+        widget_provider_kt, encoding="utf-8"
+    )
+
+    # 3. Drawables, Layout, and Widget Provider XML
+    res_dir = android_main / "res"
+    (res_dir / "drawable").mkdir(parents=True, exist_ok=True)
+    (res_dir / "layout").mkdir(parents=True, exist_ok=True)
+    (res_dir / "xml").mkdir(parents=True, exist_ok=True)
+
+    (res_dir / "drawable" / "saki_widget_bg.xml").write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#05080D" />
+    <stroke android:width="1.5dp" android:color="#00E5FF" />
+    <corners android:radius="8dp" />
+</shape>
+""",
+        encoding="utf-8",
+    )
+
+    (res_dir / "drawable" / "saki_widget_btn.xml").write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#0A121C" />
+    <stroke android:width="1.2dp" android:color="#00E5FF" />
+    <corners android:radius="4dp" />
+</shape>
+""",
+        encoding="utf-8",
+    )
+
+    (res_dir / "layout" / "saki_widget.xml").write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/saki_widget_bg"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/widget_header"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="SAKI MOBILE"
+            android:textColor="#00E5FF"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_add_btn"
+            android:layout_width="28dp"
+            android:layout_height="24dp"
+            android:background="@drawable/saki_widget_btn"
+            android:gravity="center"
+            android:text="+"
+            android:textColor="#00E5FF"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="暂无已开启闹钟"
+        android:textColor="#FFFFFF"
+        android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/widget_time"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="--:--"
+        android:textColor="#00E5FF"
+        android:textSize="12sp" />
+</LinearLayout>
+""",
+        encoding="utf-8",
+    )
+
+    (res_dir / "xml" / "saki_widget_info.xml").write_text(
+        """<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/saki_widget"
+    android:minHeight="72dp"
+    android:minWidth="180dp"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="3"
+    android:targetCellHeight="1"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="home_screen" />
+""",
+        encoding="utf-8",
+    )
+    print("[Android] Configured SakiWidgetProvider and sci-fi widget resources")
+
+
 def configure_android() -> None:
-    manifest_path = ROOT / "android" / "app" / "src" / "main" / "AndroidManifest.xml"
+    android_main = ROOT / "android" / "app" / "src" / "main"
+    manifest_path = android_main / "AndroidManifest.xml"
     if not manifest_path.exists():
         print("[Android] AndroidManifest.xml not found, skipping Android config.")
         return
@@ -129,6 +383,7 @@ def configure_android() -> None:
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
         "android.permission.WAKE_LOCK",
+        "android.permission.USE_BIOMETRIC",
     ]
     perm_lines = []
     for perm in permissions:
@@ -141,8 +396,6 @@ def configure_android() -> None:
             1,
         )
 
-    # Register flutter_local_notifications broadcast receivers so scheduled
-    # alarms actually fire when AlarmManager triggers (and survive reboot).
     if "ScheduledNotificationReceiver" not in manifest:
         receivers = """        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
@@ -153,14 +406,24 @@ def configure_android() -> None:
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
         </receiver>
+        <receiver android:name=".SakiWidgetProvider" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/saki_widget_info" />
+        </receiver>
     </application>"""
         manifest = manifest.replace("</application>", receivers, 1)
 
     manifest_path.write_text(manifest, encoding="utf-8")
     print("[Android] Updated AndroidManifest.xml")
 
+    configure_android_widget(android_main)
+
     # Copy alarm sound to res/raw/saki_alarm.wav and keep it from R8 resource shrinking
-    raw_dir = ROOT / "android" / "app" / "src" / "main" / "res" / "raw"
+    raw_dir = android_main / "res" / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     src_sound = ROOT / "assets" / "sounds" / "saki_alarm.wav"
     if src_sound.exists():
@@ -173,8 +436,7 @@ def configure_android() -> None:
         (raw_dir / "keep.xml").write_text(keep_xml, encoding="utf-8")
         print("[Android] Copied saki_alarm.wav and wrote res/raw/keep.xml")
 
-    # Write ProGuard / R8 full-mode keep rules so ScheduledNotificationReceiver
-    # can deserialize NotificationDetails via Gson in Release builds without crashing.
+    # ProGuard / R8 keep rules for flutter_local_notifications + Gson + Widget
     proguard_path = ROOT / "android" / "app" / "proguard-rules.pro"
     proguard_rules = (
         "-keepattributes Signature\n"
@@ -185,11 +447,11 @@ def configure_android() -> None:
         "-keep class com.google.gson.** { *; }\n"
         "-keep class * extends com.google.gson.TypeAdapter\n"
         "-keep class * extends com.google.gson.reflect.TypeToken\n"
+        "-keep class com.saki.** { *; }\n"
     )
     proguard_path.write_text(proguard_rules, encoding="utf-8")
-    print("[Android] Wrote proguard-rules.pro for flutter_local_notifications + Gson")
+    print("[Android] Wrote proguard-rules.pro")
 
-    # Enable coreLibraryDesugaring, minSdk=23, and proguard-rules.pro
     gradle_kts = ROOT / "android" / "app" / "build.gradle.kts"
     gradle_groovy = ROOT / "android" / "app" / "build.gradle"
 
@@ -214,7 +476,7 @@ def configure_android() -> None:
                 '}\n'
             )
         gradle_kts.write_text(txt, encoding="utf-8")
-        print("[Android] Configured minSdk=23, proguard-rules.pro, and coreLibraryDesugaring in build.gradle.kts")
+        print("[Android] Configured build.gradle.kts")
     elif gradle_groovy.exists():
         txt = gradle_groovy.read_text(encoding="utf-8")
         txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
@@ -237,7 +499,7 @@ def configure_android() -> None:
                 '}\n'
             )
         gradle_groovy.write_text(txt, encoding="utf-8")
-        print("[Android] Configured minSdk=23, proguard-rules.pro, and coreLibraryDesugaring in build.gradle")
+        print("[Android] Configured build.gradle")
 
 
 if __name__ == "__main__":

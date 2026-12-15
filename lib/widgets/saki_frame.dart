@@ -308,3 +308,93 @@ Future<bool> showSakiConfirmDialog({
   );
   return result ?? false;
 }
+
+/// Prompts the user for a password (e.g. for encrypting or decrypting a `.saki` file).
+/// Returns null if cancelled, or the entered string (may be empty if optional).
+Future<String?> showSakiPasswordDialog({
+  required BuildContext context,
+  required String title,
+  required String message,
+  String hintText = '输入密码...',
+  String confirmLabel = '确认',
+}) async {
+  final controller = TextEditingController();
+  final result = await showDialog<String?>(
+    context: context,
+    barrierColor: Colors.black.withValues(alpha: 0.8),
+    builder: (ctx) {
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        child: SakiPanel(
+          padding: const EdgeInsets.all(18),
+          cut: 12,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                title,
+                style: SakiTypography.uiText(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 1.2,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                message,
+                style: SakiTypography.uiText(
+                  fontSize: 12,
+                  glow: false,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SakiPanel(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                cut: 8,
+                child: TextField(
+                  controller: controller,
+                  obscureText: true,
+                  autofocus: true,
+                  style: SakiTypography.inputText(),
+                  cursorColor: SakiColors.accentCyan,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: hintText,
+                    hintStyle: SakiTypography.uiText(
+                      fontSize: 13,
+                      color: SakiColors.cyanDim,
+                      glow: false,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: SakiButton(
+                      onTap: () => Navigator.of(ctx).pop(null),
+                      child: const Center(child: Text('取消')),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SakiButton(
+                      onTap: () => Navigator.of(ctx).pop(controller.text),
+                      child: Center(child: Text(confirmLabel)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  controller.dispose();
+  return result;
+}

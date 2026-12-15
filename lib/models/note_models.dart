@@ -3,12 +3,20 @@ const int kMaxAudiosPerNote = 63;
 
 enum AlarmRepeatMode {
   once,
-  daily;
+  daily,
+  weekly;
 
   String get dbValue => name;
 
   static AlarmRepeatMode fromDb(String? value) {
-    return value == 'daily' ? AlarmRepeatMode.daily : AlarmRepeatMode.once;
+    switch (value) {
+      case 'daily':
+        return AlarmRepeatMode.daily;
+      case 'weekly':
+        return AlarmRepeatMode.weekly;
+      default:
+        return AlarmRepeatMode.once;
+    }
   }
 }
 
@@ -115,6 +123,9 @@ class NoteItem {
   final int? alarmHour;
   final int? alarmMinute;
   final AlarmRepeatMode alarmRepeat;
+
+  /// Selected ISO weekdays (1=Mon .. 7=Sun) when [alarmRepeat] == weekly.
+  final List<int> alarmWeekdays;
   final int createdAt;
   final int updatedAt;
   final List<NoteImage> images;
@@ -129,6 +140,7 @@ class NoteItem {
     this.alarmHour,
     this.alarmMinute,
     this.alarmRepeat = AlarmRepeatMode.once,
+    this.alarmWeekdays = const [],
     required this.createdAt,
     required this.updatedAt,
     this.images = const [],
@@ -136,7 +148,10 @@ class NoteItem {
   });
 
   bool get hasScheduledAlarm =>
-      alarmEnabled && alarmHour != null && alarmMinute != null;
+      alarmEnabled &&
+      alarmHour != null &&
+      alarmMinute != null &&
+      (alarmRepeat != AlarmRepeatMode.weekly || alarmWeekdays.isNotEmpty);
 
   String get formattedAlarmTime {
     if (alarmHour == null || alarmMinute == null) return '--:--';
@@ -145,8 +160,66 @@ class NoteItem {
     return '$h:$m';
   }
 
+  String get alarmRepeatLabel {
+    switch (alarmRepeat) {
+      case AlarmRepeatMode.once:
+        return '单次提醒';
+      case AlarmRepeatMode.daily:
+        return '每日提醒';
+      case AlarmRepeatMode.weekly:
+        return formatWeekdaysLabel(alarmWeekdays);
+    }
+  }
+
+  static String formatWeekdaysLabel(List<int> days) {
+    final sorted = days.toSet().toList()..sort();
+    if (sorted.isEmpty) return '未选星期';
+    if (sorted.length == 7) return '每日提醒';
+    if (sorted.length == 5 &&
+        sorted.first == 1 &&
+        sorted.last == 5) {
+      return '工作日';
+    }
+    if (sorted.length == 2 && sorted.contains(6) && sorted.contains(7)) {
+      return '周末';
+    }
+    const names = {1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '日'};
+    return '每周${sorted.map((d) => names[d] ?? '').join('、')}';
+  }
+
+  static List<int> parseWeekdays(Object? raw) {
+    if (raw == null) return const [];
+    if (raw is List) {
+      return raw
+          .map((e) => (e as num).toInt())
+          .where((d) => d >= 1 && d <= 7)
+          .toSet()
+          .toList()
+        ..sort();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw
+          .split(',')
+          .map((s) => int.tryParse(s.trim()))
+          .whereType<int>()
+          .where((d) => d >= 1 && d <= 7)
+          .toSet()
+          .toList()
+        ..sort();
+    }
+    return const [];
+  }
+
   /// Deterministic positive 31-bit notification ID derived from note UUID.
   int get notificationId => id.hashCode & 0x7FFFFFFF;
+
+  int notificationIdForWeekday(int weekday) =>
+      (id.hashCode ^ (weekday * 2654435761)) & 0x7FFFFFFF;
+
+  List<int> get allPossibleNotificationIds => [
+        notificationId,
+        for (var d = 1; d <= 7; d++) notificationIdForWeekday(d),
+      ];
 
   NoteItem copyWith({
     String? id,
@@ -158,6 +231,7 @@ class NoteItem {
     int? alarmMinute,
     bool clearAlarmTime = false,
     AlarmRepeatMode? alarmRepeat,
+    List<int>? alarmWeekdays,
     int? createdAt,
     int? updatedAt,
     List<NoteImage>? images,
@@ -172,6 +246,7 @@ class NoteItem {
       alarmHour: clearAlarmTime ? null : (alarmHour ?? this.alarmHour),
       alarmMinute: clearAlarmTime ? null : (alarmMinute ?? this.alarmMinute),
       alarmRepeat: alarmRepeat ?? this.alarmRepeat,
+      alarmWeekdays: alarmWeekdays ?? this.alarmWeekdays,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       images: images ?? this.images,
@@ -188,6 +263,7 @@ class NoteItem {
         'alarm_hour': alarmHour,
         'alarm_minute': alarmMinute,
         'alarm_repeat': alarmRepeat.dbValue,
+        'alarm_weekdays': alarmWeekdays.join(','),
         'created_at': createdAt,
         'updated_at': updatedAt,
       };
@@ -206,6 +282,7 @@ class NoteItem {
       alarmHour: (map['alarm_hour'] as num?)?.toInt(),
       alarmMinute: (map['alarm_minute'] as num?)?.toInt(),
       alarmRepeat: AlarmRepeatMode.fromDb(map['alarm_repeat'] as String?),
+      alarmWeekdays: parseWeekdays(map['alarm_weekdays']),
       createdAt: (map['created_at'] as num).toInt(),
       updatedAt: (map['updated_at'] as num).toInt(),
       images: images,
@@ -222,6 +299,7 @@ class NoteItem {
         'alarmHour': alarmHour,
         'alarmMinute': alarmMinute,
         'alarmRepeat': alarmRepeat.dbValue,
+        'alarmWeekdays': alarmWeekdays,
         'createdAt': createdAt,
         'updatedAt': updatedAt,
         'images': images.map((e) => e.toExportJson()).toList(),

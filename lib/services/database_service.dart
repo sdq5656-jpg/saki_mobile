@@ -7,7 +7,7 @@ import '../models/note_models.dart';
 /// Persistent local SQLite database stored inside the OS Application Support
 /// directory so user data survives overwrite upgrades intact.
 class DatabaseService {
-  static const int currentSchemaVersion = 1;
+  static const int currentSchemaVersion = 2;
   static const String _dbFileName = 'saki_mobile.db';
 
   Database? _db;
@@ -35,20 +35,24 @@ class DatabaseService {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) async {
-        await _createSchemaV1(db);
+        await _createSchemaV2(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
-        // Safety backup before executing future schema migrations.
+        // Safety backup before executing schema migrations.
         final file = File(path);
         if (await file.exists()) {
           await file.copy('$path.v$oldVersion.bak');
         }
-        // Future migrations (oldVersion < 2, etc.) plug in cleanly here.
+        if (oldVersion < 2) {
+          await db.execute(
+            "ALTER TABLE notes ADD COLUMN alarm_weekdays TEXT NOT NULL DEFAULT ''",
+          );
+        }
       },
     );
   }
 
-  Future<void> _createSchemaV1(Database db) async {
+  Future<void> _createSchemaV2(Database db) async {
     await db.execute('''
       CREATE TABLE notes (
         id TEXT PRIMARY KEY,
@@ -59,6 +63,7 @@ class DatabaseService {
         alarm_hour INTEGER,
         alarm_minute INTEGER,
         alarm_repeat TEXT NOT NULL DEFAULT 'once',
+        alarm_weekdays TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )
@@ -220,7 +225,8 @@ class DatabaseService {
 
   Future<int> getNextSortOrder() async {
     final db = await database;
-    final res = await db.rawQuery('SELECT MAX(sort_order) AS max_order FROM notes');
+    final res =
+        await db.rawQuery('SELECT MAX(sort_order) AS max_order FROM notes');
     final maxVal = res.first['max_order'] as int?;
     return maxVal == null ? 0 : maxVal + 1;
   }

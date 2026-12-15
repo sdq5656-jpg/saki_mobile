@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
+import 'package:encrypt/encrypt.dart' as enc;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -21,10 +23,19 @@ class SakiImportResult {
   });
 }
 
-/// Handles cross-OS lossless export/import using the portable `.saki` ZIP format.
-/// Works identically across iOS and Android builds of SAKI Mobile.
+class SakiPasswordRequiredException implements Exception {
+  const SakiPasswordRequiredException();
+}
+
+class SakiWrongPasswordException implements Exception {
+  const SakiWrongPasswordException();
+}
+
+/// Handles cross-OS lossless export/import using the portable `.saki` ZIP format,
+/// with optional AES-256 password encryption (backward-compatible with v1.0).
 class TransferService {
-  static const int formatVersion = 1;
+  static const int formatVersion = 2;
+  static const List<int> _encMagic = [83, 65, 75, 73, 69, 78, 67, 49]; // SAKIENC1
 
   final DatabaseService db;
   final MediaService media;
@@ -37,9 +48,52 @@ class TransferService {
     required this.alarm,
   });
 
-  /// Packages all given notes and their images/audio into a `.saki` ZIP file
-  /// and opens the native OS share sheet (Files / AirDrop / etc.).
-  Future<File> buildExportArchive(List<NoteItem> notes) async {
+  static bool isEncryptedBytes(Uint8List bytes) {
+    if (bytes.length <= _encMagic.length + 16) return false;
+    for (var i = 0; i < _encMagic.length; i++) {
+      if (bytes[i] != _encMagic[i]) return false;
+    }
+    return true;
+  }
+
+  static enc.Key _deriveKey(String password) {
+    final digest = sha256.convert(utf8.encode(password));
+    return enc.Key(Uint8List.fromList(digest.bytes));
+  }
+
+  static Uint8List _encryptPayload(Uint8List plainZip, String password) {
+    final key = _deriveKey(password);
+    final iv = enc.IV.fromSecureRandom(16);
+    final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+    final encrypted = encrypter.encryptBytes(plainZip, iv: iv);
+
+    final out = BytesBuilder(copy: false)
+      ..add(_encMagic)
+      ..add(iv.bytes)
+      ..add(encrypted.bytes);
+    return out.toBytes();
+  }
+
+  static Uint8List _decryptPayload(Uint8List data, String password) {
+    try {
+      final ivBytes = data.sublist(_encMagic.length, _encMagic.length + 16);
+      final cipherBytes = data.sublist(_encMagic.length + 16);
+      final key = _deriveKey(password);
+      final iv = enc.IV(ivBytes);
+      final encrypter = enc.Encrypter(enc.AES(key, mode: enc.AESMode.cbc));
+      final plain = encrypter.decryptBytes(enc.Encrypted(cipherBytes), iv: iv);
+      return Uint8List.fromList(plain);
+    } catch (_) {
+      throw const SakiWrongPasswordException();
+    }
+  }
+
+  /// Packages one or more notes and their images/audio into a `.saki` file.
+  Future<File> buildExportArchive(
+    List<NoteItem> notes, {
+    String? password,
+    String filePrefix = 'SAKI',
+  }) async {
     final archive = Archive();
 
     final manifest = {
@@ -88,6 +142,11 @@ class TransferService {
       throw StateError('无法生成 .saki 导出包');
     }
 
+    final rawBytes = Uint8List.fromList(zipData);
+    final finalBytes = (password != null && password.isNotEmpty)
+        ? _encryptPayload(rawBytes, password)
+        : rawBytes;
+
     final tempDir = await getTemporaryDirectory();
     final now = DateTime.now();
     final stamp = '${now.year}'
@@ -95,13 +154,22 @@ class TransferService {
         '${now.day.toString().padLeft(2, '0')}_'
         '${now.hour.toString().padLeft(2, '0')}'
         '${now.minute.toString().padLeft(2, '0')}';
-    final outFile = File(p.join(tempDir.path, 'SAKI_$stamp.saki'));
-    await outFile.writeAsBytes(zipData, flush: true);
+    final safePrefix = filePrefix.replaceAll(RegExp(r'[^\w\u4e00-\u9fa5-]'), '_');
+    final outFile = File(p.join(tempDir.path, '${safePrefix}_$stamp.saki'));
+    await outFile.writeAsBytes(finalBytes, flush: true);
     return outFile;
   }
 
-  Future<void> exportAndShare(List<NoteItem> notes) async {
-    final file = await buildExportArchive(notes);
+  Future<void> exportAndShare(
+    List<NoteItem> notes, {
+    String? password,
+    String filePrefix = 'SAKI',
+  }) async {
+    final file = await buildExportArchive(
+      notes,
+      password: password,
+      filePrefix: filePrefix,
+    );
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path)],
@@ -110,20 +178,46 @@ class TransferService {
     );
   }
 
-  /// Imports notes + media from a `.saki` archive file.
+  Future<bool> isFileEncrypted(String filePath) async {
+    final bytes = await File(filePath).readAsBytes();
+    return isEncryptedBytes(bytes);
+  }
+
   Future<SakiImportResult> importFromFile(
     String filePath, {
     bool overwriteExisting = false,
+    String? password,
   }) async {
     final bytes = await File(filePath).readAsBytes();
-    return importFromBytes(bytes, overwriteExisting: overwriteExisting);
+    return importFromBytes(
+      bytes,
+      overwriteExisting: overwriteExisting,
+      password: password,
+    );
   }
 
   Future<SakiImportResult> importFromBytes(
     Uint8List bytes, {
     bool overwriteExisting = false,
+    String? password,
   }) async {
-    final archive = ZipDecoder().decodeBytes(bytes);
+    Uint8List zipBytes = bytes;
+    if (isEncryptedBytes(bytes)) {
+      if (password == null || password.isEmpty) {
+        throw const SakiPasswordRequiredException();
+      }
+      zipBytes = _decryptPayload(bytes, password);
+    }
+
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(zipBytes);
+    } catch (_) {
+      if (isEncryptedBytes(bytes)) {
+        throw const SakiWrongPasswordException();
+      }
+      throw const FormatException('无效的 .saki 文件');
+    }
 
     final fileMap = <String, Uint8List>{};
     for (final entry in archive.files) {
@@ -160,7 +254,6 @@ class TransferService {
         await media.deleteAllMediaForNote(existing);
       }
 
-      // Restore images (capped at kMaxImagesPerNote)
       final rawImages = (map['images'] as List<dynamic>? ?? const [])
           .take(kMaxImagesPerNote)
           .toList();
@@ -197,7 +290,6 @@ class TransferService {
         );
       }
 
-      // Restore audios (capped at kMaxAudiosPerNote)
       final rawAudios = (map['audios'] as List<dynamic>? ?? const [])
           .take(kMaxAudiosPerNote)
           .toList();
@@ -244,6 +336,7 @@ class TransferService {
         alarmHour: (map['alarmHour'] as num?)?.toInt(),
         alarmMinute: (map['alarmMinute'] as num?)?.toInt(),
         alarmRepeat: AlarmRepeatMode.fromDb(map['alarmRepeat'] as String?),
+        alarmWeekdays: NoteItem.parseWeekdays(map['alarmWeekdays']),
         createdAt: (map['createdAt'] as num?)?.toInt() ?? nowMs,
         updatedAt: (map['updatedAt'] as num?)?.toInt() ?? nowMs,
         images: restoredImages,
@@ -251,7 +344,9 @@ class TransferService {
       );
 
       await db.upsertNote(note);
-      await alarm.scheduleNoteAlarm(note);
+      try {
+        await alarm.scheduleNoteAlarm(note);
+      } catch (_) {}
 
       if (isOverwrite) {
         overwritten++;

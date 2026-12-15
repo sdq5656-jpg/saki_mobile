@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/note_models.dart';
 import '../providers/notes_provider.dart';
+import '../services/transfer_service.dart';
 import '../theme/saki_theme.dart';
 import '../widgets/saki_frame.dart';
 import 'note_editor_screen.dart';
+import 'settings_screen.dart';
 
 class NoteListScreen extends ConsumerWidget {
   const NoteListScreen({super.key});
@@ -66,7 +68,7 @@ class NoteListScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 10),
                   Text(
-                    '导出的 .saki 数据包包含全部文字、图片、录音与闹钟设置，可在 iOS 与 Android 版 SAKI Mobile 间无损导入。',
+                    '导出的 .saki 数据包包含文字、图片、录音与闹钟设置，可在 iOS 与 Android 版 SAKI Mobile 间无损导入（支持 AES-256 密码加密）。',
                     style: SakiTypography.uiText(
                       fontSize: 12,
                       color: SakiColors.accentCyan,
@@ -81,15 +83,7 @@ class NoteListScreen extends ConsumerWidget {
                           enabled: notes.isNotEmpty,
                           onTap: () async {
                             Navigator.of(ctx).pop();
-                            try {
-                              await ref
-                                  .read(transferServiceProvider)
-                                  .exportAndShare(notes);
-                            } catch (e) {
-                              if (context.mounted) {
-                                _showSnack(context, '导出失败: $e');
-                              }
-                            }
+                            await _handleExportAll(context, ref, notes);
                           },
                           child: const Center(child: Text('导出全部事项')),
                         ),
@@ -115,6 +109,36 @@ class NoteListScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _handleExportAll(
+    BuildContext context,
+    WidgetRef ref,
+    List<NoteItem> notes,
+  ) async {
+    try {
+      String? password;
+      final encryptDefault =
+          await ref.read(settingsServiceProvider).getEncryptExportDefault();
+      if (encryptDefault && context.mounted) {
+        final entered = await showSakiPasswordDialog(
+          context: context,
+          title: 'ENCRYPT // 导出加密',
+          message: '请输入 .saki 导出包加密密码（留空则不加密直接导出）：',
+          confirmLabel: '导出',
+        );
+        if (entered == null) return;
+        password = entered;
+      }
+
+      await ref
+          .read(transferServiceProvider)
+          .exportAndShare(notes, password: password);
+    } catch (e) {
+      if (context.mounted) {
+        _showSnack(context, '导出失败: $e');
+      }
+    }
+  }
+
   Future<void> _handleImport(BuildContext context, WidgetRef ref) async {
     try {
       final picked = await FilePicker.pickFile(type: FileType.any);
@@ -123,9 +147,22 @@ class NoteListScreen extends ConsumerWidget {
       if (filePath == null) return;
 
       final transfer = ref.read(transferServiceProvider);
+      String? password;
+      if (await transfer.isFileEncrypted(filePath)) {
+        if (!context.mounted) return;
+        password = await showSakiPasswordDialog(
+          context: context,
+          title: 'DECRYPT // 输入解密密码',
+          message: '检测到加密的 .saki 数据包，请输入解密密码：',
+          confirmLabel: '解密导入',
+        );
+        if (password == null || password.isEmpty) return;
+      }
+
       final importRes = await transfer.importFromFile(
         filePath,
         overwriteExisting: false,
+        password: password,
       );
       await ref.read(notesProvider.notifier).refresh();
 
@@ -135,7 +172,11 @@ class NoteListScreen extends ConsumerWidget {
           '导入完成：新增 ${importRes.importedCount} 条，更新 ${importRes.overwrittenCount} 条',
         );
       }
-    } catch (e) {
+    } on SakiWrongPasswordException {
+      if (context.mounted) {
+        _showSnack(context, '密码错误，无法解密该 .saki 文件');
+      }
+    } catch (_) {
       if (context.mounted) {
         _showSnack(context, '导入失败：请确认选择的是有效的 .saki 文件');
       }
@@ -153,6 +194,14 @@ class NoteListScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _openSettings(BuildContext context) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => const SettingsScreen(),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notesAsync = ref.watch(notesProvider);
@@ -165,7 +214,7 @@ class NoteListScreen extends ConsumerWidget {
           children: [
             // Top futuristic header bar
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
               decoration: const BoxDecoration(
                 border: Border(
                   bottom: BorderSide(color: SakiColors.cyanDim, width: 1),
@@ -174,8 +223,8 @@ class NoteListScreen extends ConsumerWidget {
               child: Row(
                 children: [
                   SizedBox(
-                    width: 34,
-                    height: 24,
+                    width: 32,
+                    height: 22,
                     child: Image.asset(
                       'assets/icon/skynet.png',
                       fit: BoxFit.contain,
@@ -188,23 +237,35 @@ class NoteListScreen extends ConsumerWidget {
                     child: Text(
                       'SAKI MOBILE',
                       style: SakiTypography.uiText(
-                        fontSize: 17,
+                        fontSize: 16,
                         fontWeight: FontWeight.w600,
-                        letterSpacing: 2.2,
+                        letterSpacing: 2.0,
                       ),
                     ),
                   ),
                   SakiButton(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+                    cut: 6,
+                    onTap: () => _openSettings(context),
+                    child: const Icon(
+                      Icons.settings_outlined,
+                      size: 15,
+                      color: SakiColors.accentCyan,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  SakiButton(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
                     cut: 6,
                     onTap: () => _openTransferSheet(context, ref, notes),
                     child: const Text('I/O', style: TextStyle(fontSize: 12)),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   SakiButton(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
                     cut: 6,
                     onTap: () => _openEditor(context),
                     child: const Text('+', style: TextStyle(fontSize: 18)),

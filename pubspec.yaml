@@ -1,7 +1,7 @@
 name: saki_mobile
 description: SAKI Mobile — Futuristic sci-fi dark-mode notepad with media attachments, alarms, and cross-OS .saki sync.
 publish_to: 'none'
-version: 1.0.3+4
+version: 1.1.0+5
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -24,6 +24,10 @@ dependencies:
   archive: ^3.6.1
   file_picker: ^13.6.3
   share_plus: ^13.3.1
+  local_auth: ^3.0.3
+  shared_preferences: ^2.5.6
+  encrypt: ^5.0.3
+  crypto: ^3.0.6
 
 dev_dependencies:
   flutter_test:
