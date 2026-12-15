@@ -102,9 +102,11 @@ class TransferService {
 
   Future<void> exportAndShare(List<NoteItem> notes) async {
     final file = await buildExportArchive(notes);
-    await Share.shareXFiles(
-      [XFile(file.path)],
-      subject: 'SAKI Mobile 事项导出包',
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path)],
+        subject: 'SAKI Mobile 事项导出包',
+      ),
     );
   }
 
