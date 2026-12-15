@@ -173,13 +173,35 @@ def configure_android() -> None:
         (raw_dir / "keep.xml").write_text(keep_xml, encoding="utf-8")
         print("[Android] Copied saki_alarm.wav and wrote res/raw/keep.xml")
 
-    # Enable coreLibraryDesugaring for flutter_local_notifications on Android
+    # Write ProGuard / R8 full-mode keep rules so ScheduledNotificationReceiver
+    # can deserialize NotificationDetails via Gson in Release builds without crashing.
+    proguard_path = ROOT / "android" / "app" / "proguard-rules.pro"
+    proguard_rules = (
+        "-keepattributes Signature\n"
+        "-keepattributes *Annotation*\n"
+        "-keepattributes EnclosingMethod\n"
+        "-keepattributes InnerClasses\n"
+        "-keep class com.dexterous.** { *; }\n"
+        "-keep class com.google.gson.** { *; }\n"
+        "-keep class * extends com.google.gson.TypeAdapter\n"
+        "-keep class * extends com.google.gson.reflect.TypeToken\n"
+    )
+    proguard_path.write_text(proguard_rules, encoding="utf-8")
+    print("[Android] Wrote proguard-rules.pro for flutter_local_notifications + Gson")
+
+    # Enable coreLibraryDesugaring, minSdk=23, and proguard-rules.pro
     gradle_kts = ROOT / "android" / "app" / "build.gradle.kts"
     gradle_groovy = ROOT / "android" / "app" / "build.gradle"
 
     if gradle_kts.exists():
         txt = gradle_kts.read_text(encoding="utf-8")
         txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+        if "proguard-rules.pro" not in txt:
+            txt = txt.replace(
+                "release {",
+                'release {\n            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")',
+                1,
+            )
         if "isCoreLibraryDesugaringEnabled" not in txt:
             txt = txt.replace(
                 "compileOptions {",
@@ -192,11 +214,17 @@ def configure_android() -> None:
                 '}\n'
             )
         gradle_kts.write_text(txt, encoding="utf-8")
-        print("[Android] Configured minSdk=23 and coreLibraryDesugaring in build.gradle.kts")
+        print("[Android] Configured minSdk=23, proguard-rules.pro, and coreLibraryDesugaring in build.gradle.kts")
     elif gradle_groovy.exists():
         txt = gradle_groovy.read_text(encoding="utf-8")
         txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
         txt = txt.replace("minSdkVersion flutter.minSdkVersion", "minSdkVersion 23")
+        if "proguard-rules.pro" not in txt:
+            txt = txt.replace(
+                "release {",
+                'release {\n            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"',
+                1,
+            )
         if "coreLibraryDesugaringEnabled" not in txt:
             txt = txt.replace(
                 "compileOptions {",
@@ -209,7 +237,7 @@ def configure_android() -> None:
                 '}\n'
             )
         gradle_groovy.write_text(txt, encoding="utf-8")
-        print("[Android] Configured minSdk=23 and coreLibraryDesugaring in build.gradle")
+        print("[Android] Configured minSdk=23, proguard-rules.pro, and coreLibraryDesugaring in build.gradle")
 
 
 if __name__ == "__main__":
