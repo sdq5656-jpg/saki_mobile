@@ -458,6 +458,36 @@ def configure_android() -> None:
     if gradle_kts.exists():
         txt = gradle_kts.read_text(encoding="utf-8")
         txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")
+        if "sakiKeyPropsFile" not in txt:
+            imports_header = (
+                "import java.io.FileInputStream\n"
+                "import java.util.Properties\n\n"
+            )
+            txt = imports_header + txt
+            signing_block = """android {
+    val sakiKeyPropsFile = rootProject.file("key.properties")
+    val sakiKeyProps = Properties()
+    if (sakiKeyPropsFile.exists()) {
+        sakiKeyProps.load(FileInputStream(sakiKeyPropsFile))
+    }
+
+    signingConfigs {
+        if (sakiKeyPropsFile.exists()) {
+            create("release") {
+                storeFile = file(sakiKeyProps.getProperty("storeFile"))
+                storePassword = sakiKeyProps.getProperty("storePassword")
+                keyAlias = sakiKeyProps.getProperty("keyAlias")
+                keyPassword = sakiKeyProps.getProperty("keyPassword")
+            }
+        }
+    }
+"""
+            txt = txt.replace("android {", signing_block, 1)
+            txt = txt.replace(
+                'signingConfig = signingConfigs.getByName("debug")',
+                'signingConfig = if (sakiKeyPropsFile.exists()) signingConfigs.getByName("release") else signingConfigs.getByName("debug")',
+                1,
+            )
         if "proguard-rules.pro" not in txt:
             txt = txt.replace(
                 "release {",
@@ -476,7 +506,7 @@ def configure_android() -> None:
                 '}\n'
             )
         gradle_kts.write_text(txt, encoding="utf-8")
-        print("[Android] Configured build.gradle.kts")
+        print("[Android] Configured fixed release signing and build.gradle.kts")
     elif gradle_groovy.exists():
         txt = gradle_groovy.read_text(encoding="utf-8")
         txt = txt.replace("minSdk = flutter.minSdkVersion", "minSdk = 23")

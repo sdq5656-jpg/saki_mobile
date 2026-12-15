@@ -88,6 +88,26 @@ jobs:
           flutter create --org com.saki --project-name saki_mobile --platforms=ios,android .
           python3 scripts/configure_platforms.py
 
+      - name: Configure Fixed Android Release Keystore
+        env:
+          SAKI_KEYSTORE_BASE64: ${{ secrets.SAKI_KEYSTORE_BASE64 }}
+          SAKI_KEYSTORE_PASSWORD: ${{ secrets.SAKI_KEYSTORE_PASSWORD }}
+          SAKI_KEY_ALIAS: ${{ secrets.SAKI_KEY_ALIAS }}
+          SAKI_KEY_PASSWORD: ${{ secrets.SAKI_KEY_PASSWORD }}
+        run: |
+          if [ -n "$SAKI_KEYSTORE_BASE64" ]; then
+            echo "$SAKI_KEYSTORE_BASE64" | base64 -d > android/app/saki_release.p12
+            cat <<EOF > android/key.properties
+          storePassword=$SAKI_KEYSTORE_PASSWORD
+          keyPassword=$SAKI_KEY_PASSWORD
+          keyAlias=$SAKI_KEY_ALIAS
+          storeFile=saki_release.p12
+          EOF
+            echo "Configured FIXED SAKI Release Keystore (overwrite-upgrade enabled)"
+          else
+            echo "WARNING: SAKI_KEYSTORE_BASE64 secret not set; falling back to ephemeral debug signing"
+          fi
+
       - name: Install dependencies & generate App Icons
         run: |
           flutter pub get

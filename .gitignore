@@ -30,3 +30,9 @@ migrate_working_dir/
 app.*.symbols
 app.*.map.json
 coverage/
+
+# Android Release Signing Secrets (never commit!)
+android/key.properties
+*.jks
+*.p12
+*.keystore
