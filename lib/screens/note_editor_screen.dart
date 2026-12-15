@@ -539,6 +539,8 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
 
       _didSave = true;
       if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      _showMessage('保存失败：$e');
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }

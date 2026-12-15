@@ -142,13 +142,19 @@ def configure_android() -> None:
     manifest_path.write_text(manifest, encoding="utf-8")
     print("[Android] Updated AndroidManifest.xml")
 
-    # Copy alarm sound to res/raw/saki_alarm.wav
+    # Copy alarm sound to res/raw/saki_alarm.wav and keep it from R8 resource shrinking
     raw_dir = ROOT / "android" / "app" / "src" / "main" / "res" / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     src_sound = ROOT / "assets" / "sounds" / "saki_alarm.wav"
     if src_sound.exists():
         shutil.copyfile(src_sound, raw_dir / "saki_alarm.wav")
-        print("[Android] Copied saki_alarm.wav to res/raw/")
+        keep_xml = (
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<resources xmlns:tools="http://schemas.android.com/tools"\n'
+            '    tools:keep="@raw/saki_alarm" />\n'
+        )
+        (raw_dir / "keep.xml").write_text(keep_xml, encoding="utf-8")
+        print("[Android] Copied saki_alarm.wav and wrote res/raw/keep.xml")
 
     # Enable coreLibraryDesugaring for flutter_local_notifications on Android
     gradle_kts = ROOT / "android" / "app" / "build.gradle.kts"

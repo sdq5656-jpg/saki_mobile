@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
@@ -7,7 +8,7 @@ import '../models/note_models.dart';
 
 /// Cross-platform local notification alarm scheduler.
 /// Uses iOS UNUserNotificationCenter (with custom saki_alarm.wav & TimeSensitive)
-/// and Android high-priority exact notification channel.
+/// and Android high-priority notification channel with automatic fallback.
 class AlarmService {
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -80,14 +81,47 @@ class AlarmService {
       scheduled = scheduled.add(const Duration(days: 1));
     }
 
-    const androidDetails = AndroidNotificationDetails(
-      'saki_alarm_channel_v1',
+    final title = note.title.trim().isEmpty ? 'SAKI Mobile 提醒' : note.title.trim();
+    final body = note.alarmRepeat == AlarmRepeatMode.daily
+        ? '每日闹钟 · ${note.formattedAlarmTime}'
+        : '单次闹钟 · ${note.formattedAlarmTime}';
+
+    final repeatComponents = note.alarmRepeat == AlarmRepeatMode.daily
+        ? DateTimeComponents.time
+        : null;
+
+    await _scheduleWithFallback(
+      id: note.notificationId,
+      title: title,
+      body: body,
+      scheduled: scheduled,
+      payload: note.id,
+      repeatComponents: repeatComponents,
+      useCustomSound: true,
+      exact: true,
+    );
+  }
+
+  Future<void> _scheduleWithFallback({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime scheduled,
+    required String payload,
+    required DateTimeComponents? repeatComponents,
+    required bool useCustomSound,
+    required bool exact,
+  }) async {
+    final androidDetails = AndroidNotificationDetails(
+      useCustomSound ? 'saki_alarm_channel_v2' : 'saki_alarm_channel_default',
       'SAKI 闹钟提醒',
       channelDescription: 'SAKI Mobile 事项独立闹钟响铃提醒',
       importance: Importance.max,
       priority: Priority.high,
       playSound: true,
-      sound: RawResourceAndroidNotificationSound('saki_alarm'),
+      sound: useCustomSound
+          ? const RawResourceAndroidNotificationSound('saki_alarm')
+          : null,
       enableVibration: true,
     );
 
@@ -99,30 +133,57 @@ class AlarmService {
       interruptionLevel: InterruptionLevel.timeSensitive,
     );
 
-    const details = NotificationDetails(
+    final details = NotificationDetails(
       android: androidDetails,
       iOS: iosDetails,
     );
 
-    final title = note.title.trim().isEmpty ? 'SAKI Mobile 提醒' : note.title.trim();
-    final body = note.alarmRepeat == AlarmRepeatMode.daily
-        ? '每日闹钟 · ${note.formattedAlarmTime}'
-        : '单次闹钟 · ${note.formattedAlarmTime}';
-
-    await _plugin.zonedSchedule(
-      note.notificationId,
-      title,
-      body,
-      scheduled,
-      details,
-      androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-      uiLocalNotificationDateInterpretation:
-          UILocalNotificationDateInterpretation.absoluteTime,
-      matchDateTimeComponents: note.alarmRepeat == AlarmRepeatMode.daily
-          ? DateTimeComponents.time
-          : null,
-      payload: note.id,
-    );
+    try {
+      await _plugin.zonedSchedule(
+        id,
+        title,
+        body,
+        scheduled,
+        details,
+        androidScheduleMode: exact
+            ? AndroidScheduleMode.exactAllowWhileIdle
+            : AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        matchDateTimeComponents: repeatComponents,
+        payload: payload,
+      );
+    } on PlatformException catch (e) {
+      // Fallback 1: exact alarm permission not granted on Android 14+
+      if (exact && e.code == 'exact_alarms_not_permitted') {
+        await _scheduleWithFallback(
+          id: id,
+          title: title,
+          body: body,
+          scheduled: scheduled,
+          payload: payload,
+          repeatComponents: repeatComponents,
+          useCustomSound: useCustomSound,
+          exact: false,
+        );
+        return;
+      }
+      // Fallback 2: custom raw sound unavailable -> use system default ringtone
+      if (useCustomSound && e.code == 'invalid_sound') {
+        await _scheduleWithFallback(
+          id: id,
+          title: title,
+          body: body,
+          scheduled: scheduled,
+          payload: payload,
+          repeatComponents: repeatComponents,
+          useCustomSound: false,
+          exact: exact,
+        );
+        return;
+      }
+      rethrow;
+    }
   }
 
   Future<void> cancelNoteAlarm(int notificationId) async {
@@ -130,11 +191,16 @@ class AlarmService {
     await _plugin.cancel(notificationId);
   }
 
+  /// Resyncs all active alarms safely without ever blocking app startup.
   Future<void> resyncAllAlarms(List<NoteItem> notes) async {
     await init();
     for (final note in notes) {
       if (note.hasScheduledAlarm) {
-        await scheduleNoteAlarm(note);
+        try {
+          await scheduleNoteAlarm(note);
+        } catch (_) {
+          // Never crash app initialization if OS notification scheduling fails.
+        }
       }
     }
   }
