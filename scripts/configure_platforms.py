@@ -125,8 +125,10 @@ def configure_android() -> None:
         "android.permission.RECORD_AUDIO",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.SCHEDULE_EXACT_ALARM",
+        "android.permission.USE_EXACT_ALARM",
         "android.permission.RECEIVE_BOOT_COMPLETED",
         "android.permission.VIBRATE",
+        "android.permission.WAKE_LOCK",
     ]
     perm_lines = []
     for perm in permissions:
@@ -138,6 +140,21 @@ def configure_android() -> None:
             "\n".join(perm_lines) + "\n    <application",
             1,
         )
+
+    # Register flutter_local_notifications broadcast receivers so scheduled
+    # alarms actually fire when AlarmManager triggers (and survive reboot).
+    if "ScheduledNotificationReceiver" not in manifest:
+        receivers = """        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />
+        <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
+            </intent-filter>
+        </receiver>
+    </application>"""
+        manifest = manifest.replace("</application>", receivers, 1)
 
     manifest_path.write_text(manifest, encoding="utf-8")
     print("[Android] Updated AndroidManifest.xml")

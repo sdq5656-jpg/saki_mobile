@@ -113,11 +113,13 @@ class AlarmService {
     required bool exact,
   }) async {
     final androidDetails = AndroidNotificationDetails(
-      useCustomSound ? 'saki_alarm_channel_v2' : 'saki_alarm_channel_default',
+      useCustomSound ? 'saki_alarm_channel_v3' : 'saki_alarm_channel_default',
       'SAKI 闹钟提醒',
       channelDescription: 'SAKI Mobile 事项独立闹钟响铃提醒',
       importance: Importance.max,
-      priority: Priority.high,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.alarm,
+      audioAttributesUsage: AudioAttributesUsage.alarm,
       playSound: true,
       sound: useCustomSound
           ? const RawResourceAndroidNotificationSound('saki_alarm')
