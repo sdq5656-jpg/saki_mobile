@@ -1,0 +1,93 @@
+name: Build SAKI Mobile (iOS IPA & Android APK)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build_ios:
+    name: Build iOS Unsigned IPA (Sideloadly)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Scaffold iOS & Android platform files
+        run: |
+          flutter create --org com.saki --project-name saki_mobile --platforms=ios,android .
+          python3 scripts/configure_platforms.py
+
+      - name: Install dependencies & generate App Icons
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Run static analysis & unit tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build iOS Release (No Codesign)
+        run: |
+          flutter build ios --release --no-codesign
+
+      - name: Package Unsigned IPA for Sideloadly
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -r build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cp assets/sounds/saki_alarm.wav build/ipa/Payload/Runner.app/saki_alarm.wav
+          cd build/ipa
+          zip -r ../SAKI_Mobile_iOS_unsigned.ipa Payload
+
+      - name: Upload iOS IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAKI_Mobile_iOS_unsigned
+          path: build/SAKI_Mobile_iOS_unsigned.ipa
+
+  build_android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Scaffold Android platform files
+        run: |
+          flutter create --org com.saki --project-name saki_mobile --platforms=android .
+          python3 scripts/configure_platforms.py
+
+      - name: Install dependencies & generate App Icons
+        run: |
+          flutter pub get
+          dart run flutter_launcher_icons
+
+      - name: Build Android Release APK
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk build/SAKI_Mobile_Android.apk
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SAKI_Mobile_Android
+          path: build/SAKI_Mobile_Android.apk

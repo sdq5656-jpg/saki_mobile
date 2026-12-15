@@ -1,0 +1,388 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/note_models.dart';
+import '../providers/notes_provider.dart';
+import '../theme/saki_theme.dart';
+import '../widgets/saki_frame.dart';
+import 'note_editor_screen.dart';
+
+class NoteListScreen extends ConsumerWidget {
+  const NoteListScreen({super.key});
+
+  void _showSnack(BuildContext context, String text) {
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: SakiColors.bgSurface,
+        behavior: SnackBarBehavior.floating,
+        shape: const RoundedRectangleBorder(
+          side: BorderSide(color: SakiColors.accentCyan, width: 1.2),
+        ),
+        content: Text(text, style: SakiTypography.uiText(fontSize: 13)),
+      ),
+    );
+  }
+
+  Future<void> _openTransferSheet(
+    BuildContext context,
+    WidgetRef ref,
+    List<NoteItem> notes,
+  ) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: SakiPanel(
+              padding: const EdgeInsets.all(18),
+              cut: 12,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'DATA TRANSFER // 导入导出',
+                        style: SakiTypography.uiText(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.2,
+                        ),
+                      ),
+                      Text(
+                        '.SAKI PKG',
+                        style: SakiTypography.uiText(
+                          fontSize: 11,
+                          color: SakiColors.cyanDim,
+                          glow: false,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    '导出的 .saki 数据包包含全部文字、图片、录音与闹钟设置，可在 iOS 与 Android 版 SAKI Mobile 间无损导入。',
+                    style: SakiTypography.uiText(
+                      fontSize: 12,
+                      color: SakiColors.accentCyan,
+                      glow: false,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: SakiButton(
+                          enabled: notes.isNotEmpty,
+                          onTap: () async {
+                            Navigator.of(ctx).pop();
+                            try {
+                              await ref
+                                  .read(transferServiceProvider)
+                                  .exportAndShare(notes);
+                            } catch (e) {
+                              if (context.mounted) {
+                                _showSnack(context, '导出失败: $e');
+                              }
+                            }
+                          },
+                          child: const Center(child: Text('导出全部事项')),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: SakiButton(
+                          onTap: () async {
+                            Navigator.of(ctx).pop();
+                            await _handleImport(context, ref);
+                          },
+                          child: const Center(child: Text('导入 .saki')),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _handleImport(BuildContext context, WidgetRef ref) async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.any,
+        allowMultiple: false,
+      );
+      if (result == null || result.files.isEmpty) return;
+      final filePath = result.files.single.path;
+      if (filePath == null) return;
+
+      final transfer = ref.read(transferServiceProvider);
+      final importRes = await transfer.importFromFile(
+        filePath,
+        overwriteExisting: false,
+      );
+      await ref.read(notesProvider.notifier).refresh();
+
+      if (context.mounted) {
+        _showSnack(
+          context,
+          '导入完成：新增 ${importRes.importedCount} 条，更新 ${importRes.overwrittenCount} 条',
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        _showSnack(context, '导入失败：请确认选择的是有效的 .saki 文件');
+      }
+    }
+  }
+
+  Future<void> _openEditor(
+    BuildContext context, {
+    NoteItem? note,
+  }) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => NoteEditorScreen(initialNote: note),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notesAsync = ref.watch(notesProvider);
+    final notes = notesAsync.valueOrNull ?? const <NoteItem>[];
+
+    return Scaffold(
+      backgroundColor: SakiColors.bgCanvas,
+      body: SafeArea(
+        child: Column(
+          children: [
+            // Top futuristic header bar
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              decoration: const BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: SakiColors.cyanDim, width: 1),
+                ),
+              ),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 34,
+                    height: 24,
+                    child: Image.asset(
+                      'assets/icon/skynet.png',
+                      fit: BoxFit.contain,
+                      color: SakiColors.bgCanvas,
+                      colorBlendMode: BlendMode.lighten,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'SAKI MOBILE',
+                      style: SakiTypography.uiText(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 2.2,
+                      ),
+                    ),
+                  ),
+                  SakiButton(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    cut: 6,
+                    onTap: () => _openTransferSheet(context, ref, notes),
+                    child: const Text('I/O', style: TextStyle(fontSize: 12)),
+                  ),
+                  const SizedBox(width: 8),
+                  SakiButton(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    cut: 6,
+                    onTap: () => _openEditor(context),
+                    child: const Text('+', style: TextStyle(fontSize: 18)),
+                  ),
+                ],
+              ),
+            ),
+
+            // Notes list (STRICTLY shows ONLY title + whether alarm is scheduled)
+            Expanded(
+              child: notes.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'NO ENTRIES // 暂无事项',
+                            style: SakiTypography.uiText(
+                              fontSize: 14,
+                              letterSpacing: 1.8,
+                              color: SakiColors.cyanDim,
+                              glow: false,
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          SakiButton(
+                            onTap: () => _openEditor(context),
+                            child: const Text('+ 新建事项'),
+                          ),
+                        ],
+                      ),
+                    )
+                  : ReorderableListView.builder(
+                      padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+                      buildDefaultDragHandles: false,
+                      proxyDecorator: (child, index, animation) {
+                        return Material(
+                          color: Colors.transparent,
+                          child: child,
+                        );
+                      },
+                      itemCount: notes.length,
+                      onReorder: (oldIndex, newIndex) {
+                        ref
+                            .read(notesProvider.notifier)
+                            .reorderNotes(oldIndex, newIndex);
+                      },
+                      itemBuilder: (context, index) {
+                        final note = notes[index];
+                        final displayTitle = note.title.trim().isEmpty
+                            ? '未命名事项'
+                            : note.title.trim();
+
+                        return Padding(
+                          key: ValueKey(note.id),
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Dismissible(
+                            key: ValueKey('dismiss_${note.id}'),
+                            direction: DismissDirection.endToStart,
+                            confirmDismiss: (_) async {
+                              return showSakiConfirmDialog(
+                                context: context,
+                                title: 'DELETE // 删除事项',
+                                message: '确定删除「$displayTitle」及其全部图片、录音与闹钟吗？',
+                                confirmLabel: '删除',
+                              );
+                            },
+                            onDismissed: (_) {
+                              ref.read(notesProvider.notifier).deleteNote(note);
+                            },
+                            background: Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 4),
+                                child: SakiPanel(
+                                  highlighted: true,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 14,
+                                  ),
+                                  child: Text(
+                                    '删除',
+                                    style: SakiTypography.uiText(
+                                      fontSize: 13,
+                                      color: SakiColors.highlightBorder,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            child: SakiButton(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 14,
+                              ),
+                              cut: 9,
+                              onTap: () => _openEditor(context, note: note),
+                              child: Row(
+                                children: [
+                                  ReorderableDragStartListener(
+                                    index: index,
+                                    child: const Padding(
+                                      padding: EdgeInsets.only(right: 10),
+                                      child: Icon(
+                                        Icons.drag_indicator,
+                                        size: 18,
+                                        color: SakiColors.cyanDim,
+                                      ),
+                                    ),
+                                  ),
+                                  Expanded(
+                                    child: Text(
+                                      displayTitle,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: SakiTypography.uiText(
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Icon(
+                                    note.hasScheduledAlarm
+                                        ? Icons.alarm
+                                        : Icons.alarm_off,
+                                    size: 19,
+                                    color: note.hasScheduledAlarm
+                                        ? SakiColors.accentCyan
+                                        : SakiColors.cyanDim,
+                                    shadows: note.hasScheduledAlarm
+                                        ? SakiTypography.subtleTextGlow
+                                        : null,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
+
+            // Minimal status footer
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              decoration: const BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: SakiColors.cyanDim, width: 1),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'TOTAL: ${notes.length.toString().padLeft(2, '0')}',
+                    style: SakiTypography.uiText(
+                      fontSize: 11,
+                      color: SakiColors.cyanDim,
+                      glow: false,
+                    ),
+                  ),
+                  Text(
+                    'DRAG TO REORDER · SWIPE TO DELETE',
+                    style: SakiTypography.uiText(
+                      fontSize: 10,
+                      color: SakiColors.cyanDim,
+                      glow: false,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
