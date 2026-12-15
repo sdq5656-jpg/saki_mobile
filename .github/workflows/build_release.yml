@@ -4,11 +4,22 @@ on:
   push:
     branches: [ main, master ]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: '选择要编译的平台 (both / android / ios)'
+        required: true
+        default: 'both'
+        type: choice
+        options:
+          - both
+          - android
+          - ios
 
 jobs:
   build_ios:
     name: Build iOS Unsigned IPA (Sideloadly)
-    runs-on: macos-latest
+    if: github.event_name == 'push' || inputs.platform == 'both' || inputs.platform == 'ios'
+    runs-on: macos-15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v5
@@ -54,6 +65,7 @@ jobs:
 
   build_android:
     name: Build Android APK
+    if: github.event_name == 'push' || inputs.platform == 'both' || inputs.platform == 'android'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
