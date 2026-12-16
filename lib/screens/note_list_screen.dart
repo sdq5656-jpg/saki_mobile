@@ -212,63 +212,89 @@ class NoteListScreen extends ConsumerWidget {
       body: SafeArea(
         child: Column(
           children: [
-            // Top futuristic header bar
+            // Top futuristic header bar (Option B: top-aligned stepped drop HUD tabs)
             Container(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              height: 68,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: const BoxDecoration(
                 border: Border(
-                  bottom: BorderSide(color: SakiColors.cyanDim, width: 1),
+                  top: BorderSide(color: SakiColors.accentCyan, width: 1.0),
+                  bottom: BorderSide(color: SakiColors.cyanDim, width: 1.0),
                 ),
               ),
               child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox(
-                    width: 32,
-                    height: 22,
-                    child: Image.asset(
-                      'assets/icon/skynet.png',
-                      fit: BoxFit.contain,
-                      color: SakiColors.bgCanvas,
-                      colorBlendMode: BlendMode.lighten,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      'SAKI MOBILE',
-                      style: SakiTypography.uiText(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 2.0,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 32,
+                            height: 22,
+                            child: Image.asset(
+                              'assets/icon/skynet.png',
+                              fit: BoxFit.contain,
+                              color: SakiColors.bgCanvas,
+                              colorBlendMode: BlendMode.lighten,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'SAKI MOBILE',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: SakiTypography.uiText(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 2.0,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  SakiButton(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                    cut: 6,
+                  SakiDropTabButton(
+                    width: 38,
+                    height: 38,
+                    cut: 7,
+                    bottomPadding: 7,
                     onTap: () => _openSettings(context),
                     child: const Icon(
                       Icons.settings_outlined,
-                      size: 15,
+                      size: 16,
                       color: SakiColors.accentCyan,
                     ),
                   ),
                   const SizedBox(width: 6),
-                  SakiButton(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-                    cut: 6,
+                  SakiDropTabButton(
+                    width: 44,
+                    height: 48,
+                    cut: 8,
+                    bottomPadding: 8,
                     onTap: () => _openTransferSheet(context, ref, notes),
-                    child: const Text('I/O', style: TextStyle(fontSize: 12)),
+                    child: const Text(
+                      'I/O',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 6),
-                  SakiButton(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-                    cut: 6,
+                  SakiDropTabButton(
+                    width: 46,
+                    height: 58,
+                    cut: 9,
+                    bottomPadding: 8,
                     onTap: () => _openEditor(context),
-                    child: const Text('+', style: TextStyle(fontSize: 18)),
+                    child: const Text(
+                      '+',
+                      style: TextStyle(fontSize: 22, height: 1.0),
+                    ),
                   ),
                 ],
               ),

@@ -14,6 +14,151 @@ Path buildSakiChamferPath(Size size, double cut) {
     ..close();
 }
 
+/// Builds a top-aligned hanging HUD tab path (flat top edge flush with header rail,
+/// futuristic 45-degree chamfer at bottom-left corner).
+Path buildSakiDropTabPath(Size size, double cut) {
+  final c = cut.clamp(0.0, size.shortestSide / 2);
+  return Path()
+    ..moveTo(0, 0)
+    ..lineTo(size.width, 0)
+    ..lineTo(size.width, size.height)
+    ..lineTo(c, size.height)
+    ..lineTo(0, size.height - c)
+    ..close();
+}
+
+class _SakiDropTabPainter extends CustomPainter {
+  final double cut;
+  final Color fillColor;
+  final Color borderColor;
+  final Color glowColor;
+  final double strokeWidth;
+  final double glowBlur;
+
+  const _SakiDropTabPainter({
+    required this.cut,
+    required this.fillColor,
+    required this.borderColor,
+    required this.glowColor,
+    required this.strokeWidth,
+    required this.glowBlur,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = buildSakiDropTabPath(size, cut);
+
+    final glowPaint = Paint()
+      ..color = glowColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth + 2.2
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, glowBlur);
+    canvas.drawPath(path, glowPaint);
+
+    final fillPaint = Paint()
+      ..color = fillColor
+      ..style = PaintingStyle.fill;
+    canvas.drawPath(path, fillPaint);
+
+    final strokePaint = Paint()
+      ..color = borderColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawPath(path, strokePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SakiDropTabPainter oldDelegate) {
+    return cut != oldDelegate.cut ||
+        fillColor != oldDelegate.fillColor ||
+        borderColor != oldDelegate.borderColor ||
+        glowColor != oldDelegate.glowColor ||
+        strokeWidth != oldDelegate.strokeWidth ||
+        glowBlur != oldDelegate.glowBlur;
+  }
+}
+
+/// Top-aligned hanging HUD tab button (Option B stepped drop-tab design).
+class SakiDropTabButton extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onTap;
+  final double width;
+  final double height;
+  final double cut;
+  final double bottomPadding;
+
+  const SakiDropTabButton({
+    super.key,
+    required this.child,
+    required this.width,
+    required this.height,
+    this.onTap,
+    this.cut = 8,
+    this.bottomPadding = 7,
+  });
+
+  @override
+  State<SakiDropTabButton> createState() => _SakiDropTabButtonState();
+}
+
+class _SakiDropTabButtonState extends State<SakiDropTabButton> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor =
+        _pressed ? SakiColors.highlightBorder : SakiColors.accentCyan;
+    final fillColor =
+        _pressed ? SakiColors.highlightFill : SakiColors.bgSurface;
+    final glowColor = _pressed
+        ? SakiColors.accentCyan.withValues(alpha: 0.55)
+        : SakiColors.glowCyan;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapDown: (_) => _setPressed(true),
+      onTapUp: (_) {
+        _setPressed(false);
+        widget.onTap?.call();
+      },
+      onTapCancel: () => _setPressed(false),
+      child: SizedBox(
+        width: widget.width,
+        height: widget.height,
+        child: CustomPaint(
+          painter: _SakiDropTabPainter(
+            cut: widget.cut,
+            fillColor: fillColor,
+            borderColor: borderColor,
+            glowColor: glowColor,
+            strokeWidth: _pressed ? 1.5 : 1.2,
+            glowBlur: _pressed ? 7.0 : 4.5,
+          ),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: EdgeInsets.only(bottom: widget.bottomPadding),
+              child: DefaultTextStyle.merge(
+                style: SakiTypography.uiText(
+                  color: _pressed
+                      ? SakiColors.highlightBorder
+                      : SakiColors.accentCyan,
+                ),
+                child: widget.child,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SakiChamferPainter extends CustomPainter {
   final double cut;
   final Color fillColor;
