@@ -343,12 +343,42 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  '立即测试闹钟通知与长震动',
+                                  '立即测试强响铃与持续震动',
                                   style: SakiTypography.uiText(fontSize: 14),
                                 ),
                               ),
                               Text(
                                 'TEST >',
+                                style: SakiTypography.uiText(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SakiButton(
+                          onTap: () async {
+                            await ref
+                                .read(alarmServiceProvider)
+                                .stopActiveAlarm();
+                            _showSnack('已停止响铃与震动');
+                          },
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.volume_off_outlined,
+                                size: 21,
+                                color: SakiColors.accentCyan,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  '停止当前响铃与震动',
+                                  style: SakiTypography.uiText(fontSize: 14),
+                                ),
+                              ),
+                              Text(
+                                'STOP',
                                 style: SakiTypography.uiText(fontSize: 12),
                               ),
                             ],
@@ -361,7 +391,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'SAKI MOBILE // OS v1.1.2',
+                                'SAKI MOBILE // OS v1.1.3',
                                 style: SakiTypography.uiText(
                                   fontSize: 13,
                                   letterSpacing: 1.4,

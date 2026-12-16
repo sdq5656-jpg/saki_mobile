@@ -121,24 +121,41 @@ def configure_android_widget(android_main: Path) -> None:
     pkg_match = re.search(r"^package\s+([^\s]+)", src_text, re.M)
     pkg_name = pkg_match.group(1) if pkg_match else "com.saki.saki_mobile"
 
-    # 1. MainActivity.kt (extends FlutterFragmentActivity for local_auth + MethodChannel for widget)
+    # 1. MainActivity.kt (FlutterFragmentActivity + Widget channel + Native Alarm channel)
     main_activity_kt = f"""package {pkg_name}
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterFragmentActivity() {{
-    private val channelName = "com.saki.mobile/widget"
+    private val widgetChannel = "com.saki.mobile/widget"
+    private val alarmChannel = "com.saki.mobile/alarm"
     private var pendingAction: String? = null
+
+    override fun onResume() {{
+        super.onResume()
+        // If user opens/returns to the app while alarm is ringing, stop ringing smoothly
+        // only when launched from notification tap.
+        if (intent?.getBooleanExtra("saki_stop_alarm", false) == true) {{
+            SakiAlarmPlayer.stop(this)
+            intent?.removeExtra("saki_stop_alarm")
+        }}
+    }}
 
     override fun onNewIntent(intent: Intent) {{
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra("saki_stop_alarm", false)) {{
+            SakiAlarmPlayer.stop(this)
+        }}
         intent.getStringExtra("saki_action")?.let {{
             pendingAction = it
         }}
@@ -146,11 +163,14 @@ class MainActivity : FlutterFragmentActivity() {{
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {{
         super.configureFlutterEngine(flutterEngine)
+        if (intent?.getBooleanExtra("saki_stop_alarm", false) == true) {{
+            SakiAlarmPlayer.stop(this)
+        }}
         intent?.getStringExtra("saki_action")?.let {{
             pendingAction = it
         }}
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, widgetChannel)
             .setMethodCallHandler {{ call, result ->
                 when (call.method) {{
                     "updateWidget" -> {{
@@ -185,10 +205,345 @@ class MainActivity : FlutterFragmentActivity() {{
                     else -> result.notImplemented()
                 }}
             }}
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, alarmChannel)
+            .setMethodCallHandler {{ call, result ->
+                when (call.method) {{
+                    "triggerTestAlarm" -> {{
+                        val title = call.argument<String>("title") ?: "SAKI Mobile 响铃测试"
+                        val useSystem = call.argument<Boolean>("useSystem") ?: false
+                        SakiAlarmPlayer.start(this, title, "点击通知或应用内停止按钮结束响铃", useSystem)
+                        result.success(null)
+                    }}
+                    "stopAlarm" -> {{
+                        SakiAlarmPlayer.stop(this)
+                        result.success(null)
+                    }}
+                    "scheduleNativeAlarm" -> {{
+                        val id = call.argument<Int>("id") ?: 0
+                        val triggerAtMillis = call.argument<Number>("triggerAtMillis")?.toLong() ?: 0L
+                        val title = call.argument<String>("title") ?: "SAKI Mobile 提醒"
+                        val body = call.argument<String>("body") ?: "事项闹钟提醒"
+                        val useSystem = call.argument<Boolean>("useSystem") ?: false
+                        val repeatIntervalMillis = call.argument<Number>("repeatIntervalMillis")?.toLong() ?: 0L
+
+                        scheduleNativeAlarmInternal(id, triggerAtMillis, title, body, useSystem, repeatIntervalMillis)
+                        result.success(null)
+                    }}
+                    "cancelNativeAlarm" -> {{
+                        val id = call.argument<Int>("id") ?: 0
+                        val mgr = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                        val intent = Intent(this, SakiAlarmReceiver::class.java).apply {{
+                            action = SakiAlarmReceiver.ACTION_TRIGGER
+                        }}
+                        val pi = PendingIntent.getBroadcast(
+                            this,
+                            id,
+                            intent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        mgr.cancel(pi)
+                        result.success(null)
+                    }}
+                    else -> result.notImplemented()
+                }}
+            }}
+    }}
+
+    private fun scheduleNativeAlarmInternal(
+        id: Int,
+        triggerAtMillis: Long,
+        title: String,
+        body: String,
+        useSystem: Boolean,
+        repeatIntervalMillis: Long
+    ) {{
+        val mgr = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(this, SakiAlarmReceiver::class.java).apply {{
+            action = SakiAlarmReceiver.ACTION_TRIGGER
+            putExtra("id", id)
+            putExtra("title", title)
+            putExtra("body", body)
+            putExtra("useSystem", useSystem)
+            putExtra("repeatIntervalMillis", repeatIntervalMillis)
+        }}
+        val pi = PendingIntent.getBroadcast(
+            this,
+            id,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val showIntent = Intent(this, MainActivity::class.java).apply {{
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("saki_stop_alarm", true)
+        }}
+        val showPi = PendingIntent.getActivity(
+            this,
+            id + 50000,
+            showIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        try {{
+            val info = AlarmManager.AlarmClockInfo(triggerAtMillis, showPi)
+            mgr.setAlarmClock(info, pi)
+        }} catch (_: SecurityException) {{
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+                mgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }} else {{
+                mgr.set(AlarmManager.RTC_WAKEUP, triggerAtMillis, pi)
+            }}
+        }}
     }}
 }}
 """
     main_activity.write_text(main_activity_kt, encoding="utf-8")
+
+    # 1b. SakiAlarmPlayer.kt — directly drives MediaPlayer + Vibrator (bypasses HarmonyOS notification stripping!)
+    alarm_player_kt = f"""package {pkg_name}
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.MediaPlayer
+import android.media.RingtoneManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
+
+object SakiAlarmPlayer {{
+    private const val CHANNEL_ID = "saki_native_alarm_v1"
+    private const val NOTIF_ID = 88001
+
+    private var mediaPlayer: MediaPlayer? = null
+    private var vibrator: Vibrator? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var autoStopRunnable: Runnable? = null
+
+    fun start(context: Context, title: String, body: String, useSystem: Boolean) {{
+        stop(context)
+        val appCtx = context.applicationContext
+
+        // 1. Direct hardware audio playback (works even inside HarmonyOS containers!)
+        try {{
+            val mp = MediaPlayer()
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            mp.setAudioAttributes(attrs)
+
+            var prepared = false
+            if (useSystem) {{
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                if (uri != null) {{
+                    try {{
+                        mp.setDataSource(appCtx, uri)
+                        mp.isLooping = true
+                        mp.prepare()
+                        prepared = true
+                    }} catch (_: Exception) {{}}
+                }}
+            }}
+            if (!prepared) {{
+                val afd = appCtx.resources.openRawResourceFd(R.raw.saki_alarm)
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                afd.close()
+                mp.isLooping = true
+                mp.prepare()
+            }}
+            mp.start()
+            mediaPlayer = mp
+        }} catch (_: Exception) {{}}
+
+        // 2. Direct hardware continuous alarm vibration waveform
+        try {{
+            val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {{
+                val vm = appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
+                vm.defaultVibrator
+            }} else {{
+                @Suppress("DEPRECATION")
+                appCtx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+            }}
+            val pattern = longArrayOf(0, 600, 250, 600, 250, 800, 300)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                vib.vibrate(VibrationEffect.createWaveform(pattern, 0))
+            }} else {{
+                @Suppress("DEPRECATION")
+                vib.vibrate(pattern, 0)
+            }}
+            vibrator = vib
+        }} catch (_: Exception) {{}}
+
+        // 3. Post notification with "停止闹钟" button
+        showAlarmNotification(appCtx, title, body)
+
+        // Safety auto-stop after 30 seconds so battery is never drained if unattended
+        val r = Runnable {{ stop(appCtx) }}
+        autoStopRunnable = r
+        mainHandler.postDelayed(r, 30_000L)
+    }}
+
+    fun stop(context: Context) {{
+        autoStopRunnable?.let {{ mainHandler.removeCallbacks(it) }}
+        autoStopRunnable = null
+
+        try {{
+            mediaPlayer?.stop()
+            mediaPlayer?.release()
+        }} catch (_: Exception) {{}}
+        mediaPlayer = null
+
+        try {{
+            vibrator?.cancel()
+        }} catch (_: Exception) {{}}
+        vibrator = null
+
+        try {{
+            val nm = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        }} catch (_: Exception) {{}}
+    }}
+
+    private fun showAlarmNotification(context: Context, title: String, body: String) {{
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "SAKI 强提醒闹钟",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {{
+                description = "SAKI Mobile 事项闹钟提醒"
+                setSound(null, null)
+                enableVibration(false)
+            }}
+            nm.createNotificationChannel(ch)
+        }}
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {{
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra("saki_stop_alarm", true)
+        }}
+        val openPi = PendingIntent.getActivity(
+            context,
+            88002,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val stopIntent = Intent(context, SakiAlarmReceiver::class.java).apply {{
+            action = SakiAlarmReceiver.ACTION_STOP
+        }}
+        val stopPi = PendingIntent.getBroadcast(
+            context,
+            88003,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setContentIntent(openPi)
+            .setDeleteIntent(stopPi)
+            .addAction(0, "停止响铃", stopPi)
+            .build()
+
+        nm.notify(NOTIF_ID, notif)
+    }}
+}}
+"""
+    (main_activity.parent / "SakiAlarmPlayer.kt").write_text(
+        alarm_player_kt, encoding="utf-8"
+    )
+
+    # 1c. SakiAlarmReceiver.kt — handles AlarmManager.setAlarmClock & Stop button
+    alarm_receiver_kt = f"""package {pkg_name}
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+
+class SakiAlarmReceiver : BroadcastReceiver() {{
+    companion object {{
+        const val ACTION_TRIGGER = "com.saki.mobile.ACTION_TRIGGER_ALARM"
+        const val ACTION_STOP = "com.saki.mobile.ACTION_STOP_ALARM"
+    }}
+
+    override fun onReceive(context: Context, intent: Intent) {{
+        when (intent.action) {{
+            ACTION_STOP -> {{
+                SakiAlarmPlayer.stop(context)
+            }}
+            ACTION_TRIGGER -> {{
+                val id = intent.getIntExtra("id", 0)
+                val title = intent.getStringExtra("title") ?: "SAKI Mobile 提醒"
+                val body = intent.getStringExtra("body") ?: "事项闹钟提醒"
+                val useSystem = intent.getBooleanExtra("useSystem", false)
+                val repeatInterval = intent.getLongExtra("repeatIntervalMillis", 0L)
+
+                SakiAlarmPlayer.start(context, title, body, useSystem)
+
+                // Re-schedule next occurrence for daily/weekly repeating alarms
+                if (repeatInterval > 0L) {{
+                    val nextTime = System.currentTimeMillis() + repeatInterval
+                    val mgr = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                    val nextIntent = Intent(context, SakiAlarmReceiver::class.java).apply {{
+                        action = ACTION_TRIGGER
+                        putExtra("id", id)
+                        putExtra("title", title)
+                        putExtra("body", body)
+                        putExtra("useSystem", useSystem)
+                        putExtra("repeatIntervalMillis", repeatInterval)
+                    }}
+                    val pi = PendingIntent.getBroadcast(
+                        context,
+                        id,
+                        nextIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    val showIntent = Intent(context, MainActivity::class.java).apply {{
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        putExtra("saki_stop_alarm", true)
+                    }}
+                    val showPi = PendingIntent.getActivity(
+                        context,
+                        id + 50000,
+                        showIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    try {{
+                        mgr.setAlarmClock(AlarmManager.AlarmClockInfo(nextTime, showPi), pi)
+                    }} catch (_: SecurityException) {{
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {{
+                            mgr.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, nextTime, pi)
+                        }}
+                    }}
+                }}
+            }}
+        }}
+    }}
+}}
+"""
+    (main_activity.parent / "SakiAlarmReceiver.kt").write_text(
+        alarm_receiver_kt, encoding="utf-8"
+    )
 
     # 2. SakiWidgetProvider.kt
     widget_provider_kt = f"""package {pkg_name}
@@ -414,6 +769,7 @@ def configure_android() -> None:
                 android:name="android.appwidget.provider"
                 android:resource="@xml/saki_widget_info" />
         </receiver>
+        <receiver android:name=".SakiAlarmReceiver" android:exported="false" />
     </application>"""
         manifest = manifest.replace("</application>", receivers, 1)
 
