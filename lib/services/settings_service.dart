@@ -1,11 +1,13 @@
+import 'dart:io';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Persists user preferences (biometric lock, default export encryption)
-/// and wraps OS biometric authentication (Face ID / Touch ID / Fingerprint).
+/// Persists user preferences (biometric lock, default export encryption,
+/// and alarm ringtone mode) and wraps OS biometric authentication.
 class SettingsService {
   static const String _keyBiometricLock = 'saki_biometric_lock_enabled';
   static const String _keyEncryptExport = 'saki_encrypt_export_default';
+  static const String _keyUseSystemRingtone = 'saki_use_system_ringtone';
 
   final LocalAuthentication _auth = LocalAuthentication();
 
@@ -27,6 +29,18 @@ class SettingsService {
   Future<void> setEncryptExportDefault(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_keyEncryptExport, value);
+  }
+
+  /// Defaults to true on Android (best compatibility across OEMs & HarmonyOS
+  /// containers that cannot read private raw APK audio URIs), false on iOS.
+  Future<bool> getUseSystemRingtone() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_keyUseSystemRingtone) ?? Platform.isAndroid;
+  }
+
+  Future<void> setUseSystemRingtone(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_keyUseSystemRingtone, value);
   }
 
   Future<bool> isBiometricSupported() async {

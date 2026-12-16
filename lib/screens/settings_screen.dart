@@ -16,6 +16,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _biometricSupported = false;
   bool _biometricEnabled = false;
   bool _encryptDefault = false;
+  bool _useSystemRingtone = true;
 
   @override
   void initState() {
@@ -28,11 +29,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final supported = await settings.isBiometricSupported();
     final bioEnabled = await settings.getBiometricLockEnabled();
     final encDefault = await settings.getEncryptExportDefault();
+    final useSysRing = await settings.getUseSystemRingtone();
     if (!mounted) return;
     setState(() {
       _biometricSupported = supported;
       _biometricEnabled = bioEnabled;
       _encryptDefault = encDefault;
+      _useSystemRingtone = useSysRing;
       _loading = false;
     });
   }
@@ -84,6 +87,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final next = !_encryptDefault;
     await ref.read(settingsServiceProvider).setEncryptExportDefault(next);
     setState(() => _encryptDefault = next);
+  }
+
+  Future<void> _toggleRingtoneMode() async {
+    final next = !_useSystemRingtone;
+    await ref.read(settingsServiceProvider).setUseSystemRingtone(next);
+    setState(() => _useSystemRingtone = next);
+    final notes = ref.read(notesProvider).valueOrNull ?? const [];
+    await ref.read(alarmServiceProvider).resyncAllAlarms(notes);
+    _showSnack(next ? '已切换为系统默认铃声（兼容模式）' : '已切换为内置科幻铃声');
   }
 
   Future<void> _testAlarmRing() async {
@@ -278,6 +290,47 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                         const SizedBox(height: 8),
                         SakiButton(
+                          onTap: _toggleRingtoneMode,
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.music_note_outlined,
+                                size: 21,
+                                color: SakiColors.accentCyan,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '闹钟铃声模式',
+                                      style: SakiTypography.uiText(fontSize: 14),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      _useSystemRingtone
+                                          ? '当前：系统默认铃声（鸿蒙/安卓高兼容）'
+                                          : '当前：内置科幻提示音 (saki_alarm)',
+                                      style: SakiTypography.uiText(
+                                        fontSize: 11,
+                                        color: SakiColors.cyanDim,
+                                        glow: false,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                _useSystemRingtone ? '系统' : '科幻',
+                                style: SakiTypography.uiText(fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SakiButton(
                           onTap: _testAlarmRing,
                           padding: const EdgeInsets.all(14),
                           child: Row(
@@ -290,7 +343,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(
-                                  '立即测试闹钟通知与响铃',
+                                  '立即测试闹钟通知与长震动',
                                   style: SakiTypography.uiText(fontSize: 14),
                                 ),
                               ),
@@ -308,7 +361,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'SAKI MOBILE // OS v1.1.0',
+                                'SAKI MOBILE // OS v1.1.2',
                                 style: SakiTypography.uiText(
                                   fontSize: 13,
                                   letterSpacing: 1.4,
