@@ -391,7 +391,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'SAKI MOBILE // OS v1.1.4',
+                                'SAKI MOBILE // OS v1.1.5',
                                 style: SakiTypography.uiText(
                                   fontSize: 13,
                                   letterSpacing: 1.4,

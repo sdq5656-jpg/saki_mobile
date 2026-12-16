@@ -314,6 +314,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -386,22 +387,36 @@ object SakiAlarmPlayer {{
             if (!vib.hasVibrator()) {{
                 vibStatus = "vib:NO_HW"
             }} else {{
+                val amp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && vib.hasAmplitudeControl()) 255 else VibrationEffect.DEFAULT_AMPLITUDE
                 val pulse = object : Runnable {{
                     override fun run() {{
                         try {{
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
-                                vib.vibrate(VibrationEffect.createOneShot(600, VibrationEffect.DEFAULT_AMPLITUDE))
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {{
+                                val effect = VibrationEffect.createOneShot(850, amp)
+                                val vAttrs = VibrationAttributes.Builder()
+                                    .setUsage(VibrationAttributes.USAGE_ALARM)
+                                    .build()
+                                vib.vibrate(effect, vAttrs)
+                            }} else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                                val effect = VibrationEffect.createOneShot(850, amp)
+                                @Suppress("DEPRECATION")
+                                val aAttrs = AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ALARM)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                    .build()
+                                @Suppress("DEPRECATION")
+                                vib.vibrate(effect, aAttrs)
                             }} else {{
                                 @Suppress("DEPRECATION")
-                                vib.vibrate(600)
+                                vib.vibrate(850)
                             }}
                         }} catch (_: Exception) {{}}
-                        mainHandler.postDelayed(this, 1000L)
+                        mainHandler.postDelayed(this, 1100L)
                     }}
                 }}
                 vibLoopRunnable = pulse
                 mainHandler.post(pulse)
-                vibStatus = "vib:OK(loop)"
+                vibStatus = "vib:OK(max255-loop)"
             }}
         }} catch (e: Exception) {{
             vibStatus = "vib:ERR(${{e.javaClass.simpleName}})"
