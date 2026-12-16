@@ -212,8 +212,8 @@ class MainActivity : FlutterFragmentActivity() {{
                     "triggerTestAlarm" -> {{
                         val title = call.argument<String>("title") ?: "SAKI Mobile 响铃测试"
                         val useSystem = call.argument<Boolean>("useSystem") ?: false
-                        SakiAlarmPlayer.start(this, title, "点击通知或应用内停止按钮结束响铃", useSystem)
-                        result.success(null)
+                        val status = SakiAlarmPlayer.start(this, title, "点击通知或应用内停止按钮结束响铃", useSystem)
+                        result.success(status)
                     }}
                     "stopAlarm" -> {{
                         SakiAlarmPlayer.stop(this)
@@ -300,7 +300,7 @@ class MainActivity : FlutterFragmentActivity() {{
 """
     main_activity.write_text(main_activity_kt, encoding="utf-8")
 
-    # 1b. SakiAlarmPlayer.kt — directly drives MediaPlayer + Vibrator (bypasses HarmonyOS notification stripping!)
+    # 1b. SakiAlarmPlayer.kt — USAGE_MEDIA MediaPlayer + Handler OneShot Vibrator loop
     alarm_player_kt = f"""package {pkg_name}
 
 import android.app.NotificationChannel
@@ -320,37 +320,41 @@ import android.os.VibratorManager
 import androidx.core.app.NotificationCompat
 
 object SakiAlarmPlayer {{
-    private const val CHANNEL_ID = "saki_native_alarm_v1"
+    private const val CHANNEL_ID = "saki_native_alarm_v2"
     private const val NOTIF_ID = 88001
 
     private var mediaPlayer: MediaPlayer? = null
     private var vibrator: Vibrator? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var autoStopRunnable: Runnable? = null
+    private var vibLoopRunnable: Runnable? = null
 
-    fun start(context: Context, title: String, body: String, useSystem: Boolean) {{
+    fun start(context: Context, title: String, body: String, useSystem: Boolean): String {{
         stop(context)
         val appCtx = context.applicationContext
+        var audioStatus = "audio:skip"
+        var vibStatus = "vib:skip"
 
-        // 1. Direct hardware audio playback (works even inside HarmonyOS containers!)
+        // 1. Direct hardware audio playback via USAGE_MEDIA (reliably bridged by HarmonyOS & Android)
         try {{
             val mp = MediaPlayer()
             val attrs = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                 .build()
             mp.setAudioAttributes(attrs)
 
             var prepared = false
             if (useSystem) {{
-                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 if (uri != null) {{
                     try {{
                         mp.setDataSource(appCtx, uri)
                         mp.isLooping = true
                         mp.prepare()
                         prepared = true
+                        audioStatus = "audio:OK(sys)"
                     }} catch (_: Exception) {{}}
                 }}
             }}
@@ -360,12 +364,16 @@ object SakiAlarmPlayer {{
                 afd.close()
                 mp.isLooping = true
                 mp.prepare()
+                audioStatus = "audio:OK(saki_alarm)"
             }}
+            mp.setVolume(1.0f, 1.0f)
             mp.start()
             mediaPlayer = mp
-        }} catch (_: Exception) {{}}
+        }} catch (e: Exception) {{
+            audioStatus = "audio:ERR(${{e.javaClass.simpleName}})"
+        }}
 
-        // 2. Direct hardware continuous alarm vibration waveform
+        // 2. Repeated OneShot vibration via Handler (works even on container HALs that ignore repeating waveforms)
         try {{
             val vib = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {{
                 val vm = appCtx.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
@@ -374,28 +382,47 @@ object SakiAlarmPlayer {{
                 @Suppress("DEPRECATION")
                 appCtx.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             }}
-            val pattern = longArrayOf(0, 600, 250, 600, 250, 800, 300)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
-                vib.vibrate(VibrationEffect.createWaveform(pattern, 0))
-            }} else {{
-                @Suppress("DEPRECATION")
-                vib.vibrate(pattern, 0)
-            }}
             vibrator = vib
-        }} catch (_: Exception) {{}}
+            if (!vib.hasVibrator()) {{
+                vibStatus = "vib:NO_HW"
+            }} else {{
+                val pulse = object : Runnable {{
+                    override fun run() {{
+                        try {{
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {{
+                                vib.vibrate(VibrationEffect.createOneShot(600, VibrationEffect.DEFAULT_AMPLITUDE))
+                            }} else {{
+                                @Suppress("DEPRECATION")
+                                vib.vibrate(600)
+                            }}
+                        }} catch (_: Exception) {{}}
+                        mainHandler.postDelayed(this, 1000L)
+                    }}
+                }}
+                vibLoopRunnable = pulse
+                mainHandler.post(pulse)
+                vibStatus = "vib:OK(loop)"
+            }}
+        }} catch (e: Exception) {{
+            vibStatus = "vib:ERR(${{e.javaClass.simpleName}})"
+        }}
 
-        // 3. Post notification with "停止闹钟" button
+        // 3. Post notification with "停止响铃" button
         showAlarmNotification(appCtx, title, body)
 
-        // Safety auto-stop after 30 seconds so battery is never drained if unattended
+        // Safety auto-stop after 30 seconds
         val r = Runnable {{ stop(appCtx) }}
         autoStopRunnable = r
         mainHandler.postDelayed(r, 30_000L)
+
+        return "$audioStatus | $vibStatus"
     }}
 
     fun stop(context: Context) {{
         autoStopRunnable?.let {{ mainHandler.removeCallbacks(it) }}
         autoStopRunnable = null
+        vibLoopRunnable?.let {{ mainHandler.removeCallbacks(it) }}
+        vibLoopRunnable = null
 
         try {{
             mediaPlayer?.stop()

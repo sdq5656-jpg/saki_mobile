@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:local_auth/local_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -31,11 +30,11 @@ class SettingsService {
     await prefs.setBool(_keyEncryptExport, value);
   }
 
-  /// Defaults to true on Android (best compatibility across OEMs & HarmonyOS
-  /// containers that cannot read private raw APK audio URIs), false on iOS.
+  /// Defaults to false so both iOS and Android play our bundled sci-fi saki_alarm.wav
+  /// directly via USAGE_MEDIA (works reliably even inside HarmonyOS containers).
   Future<bool> getUseSystemRingtone() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_keyUseSystemRingtone) ?? Platform.isAndroid;
+    return prefs.getBool(_keyUseSystemRingtone) ?? false;
   }
 
   Future<void> setUseSystemRingtone(bool value) async {

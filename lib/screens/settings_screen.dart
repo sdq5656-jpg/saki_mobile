@@ -100,8 +100,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _testAlarmRing() async {
     try {
-      await ref.read(alarmServiceProvider).showTestAlarm();
-      _showSnack('已发送测试提醒通知，请留意提示音与震动');
+      final status = await ref.read(alarmServiceProvider).showTestAlarm();
+      _showSnack('已触发测试 [$status]');
     } catch (e) {
       _showSnack('测试提醒发送失败：$e');
     }
@@ -391,7 +391,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'SAKI MOBILE // OS v1.1.3',
+                                'SAKI MOBILE // OS v1.1.4',
                                 style: SakiTypography.uiText(
                                   fontSize: 13,
                                   letterSpacing: 1.4,

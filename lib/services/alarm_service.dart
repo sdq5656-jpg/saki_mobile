@@ -98,17 +98,18 @@ class AlarmService {
     return NotificationDetails(android: androidDetails, iOS: iosDetails);
   }
 
-  /// Triggers an immediate test alarm (direct MediaPlayer + continuous Vibrator on Android).
-  Future<void> showTestAlarm() async {
+  /// Triggers an immediate test alarm and returns a diagnostic status string on Android.
+  Future<String> showTestAlarm() async {
     await requestPermissions();
     final useSystem = await _settings.getUseSystemRingtone();
 
     if (Platform.isAndroid) {
-      await _androidAlarmChannel.invokeMethod<void>('triggerTestAlarm', {
+      final status =
+          await _androidAlarmChannel.invokeMethod<String>('triggerTestAlarm', {
         'title': 'SAKI Mobile 响铃与长震动测试',
         'useSystem': useSystem,
       });
-      return;
+      return status ?? 'OK';
     }
 
     await _plugin.show(
@@ -117,6 +118,7 @@ class AlarmService {
       '提示音已触发',
       _buildIosDetails(useCustomSound: !useSystem),
     );
+    return 'iOS OK';
   }
 
   Future<void> stopActiveAlarm() async {
