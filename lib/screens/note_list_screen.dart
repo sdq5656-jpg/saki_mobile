@@ -212,44 +212,116 @@ class NoteListScreen extends ConsumerWidget {
       body: SafeArea(
         child: Column(
           children: [
-            // Top futuristic header bar (Option B: top-aligned stepped drop HUD tabs)
-            Container(
-              height: 68,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              decoration: const BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: SakiColors.accentCyan, width: 1.0),
-                  bottom: BorderSide(color: SakiColors.cyanDim, width: 1.0),
-                ),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            // Top futuristic header bar (Layout 1: dual glowing cyan alignment rails +
+            // 3 equal-height original chamfered SakiButtons centered between rails)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
+                  Container(
+                    height: 1.5,
+                    decoration: const BoxDecoration(
+                      color: SakiColors.accentCyan,
+                      boxShadow: [
+                        BoxShadow(
+                          color: SakiColors.glowCyan,
+                          blurRadius: 6,
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    height: 58,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 2,
+                        vertical: 9,
+                      ),
                       child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          SizedBox(
-                            width: 32,
-                            height: 22,
-                            child: Image.asset(
-                              'assets/icon/skynet.png',
-                              fit: BoxFit.contain,
-                              color: SakiColors.bgCanvas,
-                              colorBlendMode: BlendMode.lighten,
+                          Expanded(
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 30,
+                                  height: 20,
+                                  child: Image.asset(
+                                    'assets/icon/skynet.png',
+                                    fit: BoxFit.contain,
+                                    color: SakiColors.bgCanvas,
+                                    colorBlendMode: BlendMode.lighten,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'SAKI MOBILE',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: SakiTypography.uiText(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      letterSpacing: 2.0,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              'SAKI MOBILE',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: SakiTypography.uiText(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: 2.0,
+                          SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: SakiButton(
+                              padding: EdgeInsets.zero,
+                              cut: 7,
+                              onTap: () => _openSettings(context),
+                              child: const Center(
+                                child: Icon(
+                                  Icons.settings_outlined,
+                                  size: 16,
+                                  color: SakiColors.accentCyan,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          SizedBox(
+                            width: 44,
+                            height: 38,
+                            child: SakiButton(
+                              padding: EdgeInsets.zero,
+                              cut: 7,
+                              onTap: () => _openTransferSheet(context, ref, notes),
+                              child: const Center(
+                                child: Text(
+                                  'I/O',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          SizedBox(
+                            width: 42,
+                            height: 38,
+                            child: SakiButton(
+                              padding: EdgeInsets.zero,
+                              cut: 7,
+                              onTap: () => _openEditor(context),
+                              child: const Center(
+                                child: Text(
+                                  '+',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w500,
+                                    height: 1.0,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -257,43 +329,16 @@ class NoteListScreen extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  SakiDropTabButton(
-                    width: 38,
-                    height: 38,
-                    cut: 7,
-                    bottomPadding: 7,
-                    onTap: () => _openSettings(context),
-                    child: const Icon(
-                      Icons.settings_outlined,
-                      size: 16,
+                  Container(
+                    height: 1.5,
+                    decoration: const BoxDecoration(
                       color: SakiColors.accentCyan,
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SakiDropTabButton(
-                    width: 44,
-                    height: 48,
-                    cut: 8,
-                    bottomPadding: 8,
-                    onTap: () => _openTransferSheet(context, ref, notes),
-                    child: const Text(
-                      'I/O',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  SakiDropTabButton(
-                    width: 46,
-                    height: 58,
-                    cut: 9,
-                    bottomPadding: 8,
-                    onTap: () => _openEditor(context),
-                    child: const Text(
-                      '+',
-                      style: TextStyle(fontSize: 22, height: 1.0),
+                      boxShadow: [
+                        BoxShadow(
+                          color: SakiColors.glowCyan,
+                          blurRadius: 6,
+                        ),
+                      ],
                     ),
                   ),
                 ],
