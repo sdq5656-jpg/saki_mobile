@@ -27,7 +27,10 @@ def configure_ios() -> None:
         "SAKI Mobile 需要访问您的相册，以便向事项条目附带图片。"
     )
     plist["NSMicrophoneUsageDescription"] = (
-        "SAKI Mobile 需要访问您的麦克风，以便长按录制语音附件。"
+        "SAKI Mobile 需要访问您的麦克风，以便长按录制语音附件及进行语音指令识别。"
+    )
+    plist["NSSpeechRecognitionUsageDescription"] = (
+        "SAKI Mobile 需要使用语音识别功能，以便通过口述自动创建提醒事项与闹钟。"
     )
     plist["NSFaceIDUsageDescription"] = (
         "SAKI Mobile 使用面容 ID 保护您的私人记事本终端。"

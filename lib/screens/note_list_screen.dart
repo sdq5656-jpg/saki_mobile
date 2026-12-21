@@ -1,11 +1,13 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/note_models.dart';
 import '../providers/notes_provider.dart';
 import '../services/transfer_service.dart';
 import '../theme/saki_theme.dart';
 import '../widgets/saki_frame.dart';
+import '../widgets/voice_command_sheet.dart';
 import 'note_editor_screen.dart';
 import 'settings_screen.dart';
 
@@ -216,6 +218,20 @@ class NoteListScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _openVoiceCommand(BuildContext context) async {
+    HapticFeedback.mediumImpact();
+    final result = await VoiceCommandSheet.show(context);
+    if (result == null || !context.mounted) return;
+    if (result.openInEditor) {
+      await _openEditor(context, note: result.note);
+    } else {
+      final msg = result.note.hasScheduledAlarm
+          ? '已写入并设定闹钟 ${result.note.formattedAlarmTime}（${result.note.alarmRepeatLabel}）'
+          : '已通过语音指令写入事项「${result.note.title}」';
+      _showSnack(context, msg);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final notesAsync = ref.watch(notesProvider);
@@ -327,6 +343,7 @@ class NoteListScreen extends ConsumerWidget {
                               padding: EdgeInsets.zero,
                               cut: 7,
                               onTap: () => _openEditor(context),
+                              onLongPress: () => _openVoiceCommand(context),
                               child: const Center(
                                 child: Text(
                                   '+',

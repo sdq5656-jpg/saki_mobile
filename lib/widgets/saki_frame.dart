@@ -264,6 +264,7 @@ class SakiPanel extends StatelessWidget {
 class SakiButton extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
   final VoidCallback? onPressStart;
   final VoidCallback? onPressEnd;
   final EdgeInsetsGeometry padding;
@@ -275,6 +276,7 @@ class SakiButton extends StatefulWidget {
     super.key,
     required this.child,
     this.onTap,
+    this.onLongPress,
     this.onPressStart,
     this.onPressEnd,
     this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -317,6 +319,13 @@ class _SakiButtonState extends State<SakiButton> {
           ? () {
               _setPressed(false);
               widget.onPressEnd?.call();
+            }
+          : null,
+      onLongPress: widget.enabled && widget.onLongPress != null
+          ? () {
+              _setPressed(false);
+              widget.onPressEnd?.call();
+              widget.onLongPress!.call();
             }
           : null,
       child: SakiPanel(
