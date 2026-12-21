@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:speech_to_text/speech_recognition_error.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import 'package:uuid/uuid.dart';
 import '../models/note_models.dart';
@@ -138,9 +140,6 @@ class _VoiceCommandSheetState extends ConsumerState<VoiceCommandSheet> {
     try {
       await _speech.listen(
         onResult: _onSpeechResult,
-        localeId: _localeId,
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 3),
         onSoundLevelChange: (level) {
           if (!mounted) return;
           setState(() {
@@ -148,6 +147,9 @@ class _VoiceCommandSheetState extends ConsumerState<VoiceCommandSheet> {
           });
         },
         listenOptions: SpeechListenOptions(
+          localeId: _localeId,
+          listenFor: const Duration(seconds: 30),
+          pauseFor: const Duration(seconds: 3),
           partialResults: true,
           cancelOnError: false,
           listenMode: ListenMode.dictation,
