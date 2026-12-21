@@ -236,10 +236,23 @@ class _NoteEditorScreenState extends ConsumerState<NoteEditorScreen> {
         sortOrder: widget.initialNote?.sortOrder ?? 0,
       );
       final prefix = snapshot.title.isEmpty ? 'SAKI_NOTE' : snapshot.title;
+      Rect? shareOrigin;
+      if (mounted) {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box != null && box.hasSize && box.size.width > 0 && box.size.height > 0) {
+          shareOrigin = Rect.fromCenter(
+            center: box.localToGlobal(box.size.center(Offset.zero)),
+            width: 44,
+            height: 44,
+          );
+        }
+      }
+
       await ref.read(transferServiceProvider).exportAndShare(
             [snapshot],
             password: password,
             filePrefix: prefix,
+            sharePositionOrigin: shareOrigin,
           );
     } catch (e) {
       _showMessage('单条导出失败：$e');

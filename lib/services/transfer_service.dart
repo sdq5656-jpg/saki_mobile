@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:encrypt/encrypt.dart' as enc;
@@ -164,16 +165,24 @@ class TransferService {
     List<NoteItem> notes, {
     String? password,
     String filePrefix = 'SAKI',
+    Rect? sharePositionOrigin,
   }) async {
     final file = await buildExportArchive(
       notes,
       password: password,
       filePrefix: filePrefix,
     );
+    final origin = (sharePositionOrigin != null &&
+            !sharePositionOrigin.isEmpty &&
+            sharePositionOrigin.width > 0 &&
+            sharePositionOrigin.height > 0)
+        ? sharePositionOrigin
+        : const Rect.fromLTWH(16, 80, 100, 44);
     await SharePlus.instance.share(
       ShareParams(
         files: [XFile(file.path)],
         subject: 'SAKI Mobile 事项导出包',
+        sharePositionOrigin: origin,
       ),
     );
   }

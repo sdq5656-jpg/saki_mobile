@@ -129,9 +129,23 @@ class NoteListScreen extends ConsumerWidget {
         password = entered;
       }
 
-      await ref
-          .read(transferServiceProvider)
-          .exportAndShare(notes, password: password);
+      Rect? shareOrigin;
+      if (context.mounted) {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box != null && box.hasSize && box.size.width > 0 && box.size.height > 0) {
+          shareOrigin = Rect.fromCenter(
+            center: box.localToGlobal(box.size.center(Offset.zero)),
+            width: 44,
+            height: 44,
+          );
+        }
+      }
+
+      await ref.read(transferServiceProvider).exportAndShare(
+            notes,
+            password: password,
+            sharePositionOrigin: shareOrigin,
+          );
     } catch (e) {
       if (context.mounted) {
         _showSnack(context, '导出失败: $e');
